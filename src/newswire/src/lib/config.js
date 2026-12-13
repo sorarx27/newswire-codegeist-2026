@@ -4,6 +4,7 @@ import { CONFIG_KEY } from "./constants";
 export const DEFAULT_CONFIG = {
   version: 0,
   seeded: false,
+  setupComplete: false,
   publicationName: "NewsWire Demo Desk",
   niche: "Enterprise AI and developer infrastructure",
   topics: [

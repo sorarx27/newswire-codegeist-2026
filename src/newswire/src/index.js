@@ -82,6 +82,7 @@ appResolver.define("saveSettings", async ({ payload, context }) => {
     patch.gates = gates;
   }
   if (payload.scheduleEnabled !== undefined) patch.schedule = { enabled: Boolean(payload.scheduleEnabled) };
+  if (payload.setupComplete !== undefined) patch.setupComplete = Boolean(payload.setupComplete);
   return saveConfig(patch, context.accountId);
 });
 

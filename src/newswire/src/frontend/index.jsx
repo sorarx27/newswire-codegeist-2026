@@ -23,6 +23,8 @@ import ForgeReconciler, {
 } from "@forge/react";
 
 const RUNNING = ["SCOUTING", "TRIAGE", "RESEARCHING", "VERIFYING", "WRITING"];
+const PIPELINE_STEPS = ["Scout", "Triage", "Research", "Verify", "Write", "Publish"];
+const WIZARD_STEPS = ["Connect", "Settings", "Desk"];
 
 function stageAppearance(stage) {
   if (stage === "READY_TO_PUBLISH") return "success";
@@ -31,8 +33,11 @@ function stageAppearance(stage) {
   return "inprogress";
 }
 
-// Editorial pipeline steps shown in the progress tracker.
-const PIPELINE_STEPS = ["Scout", "Triage", "Research", "Verify", "Write", "Publish"];
+function statusAppearance(status) {
+  if (status === "PASS") return "success";
+  if (status === "FAIL") return "removed";
+  return "moved";
+}
 
 function stageIndex(stage) {
   switch (stage) {
@@ -68,10 +73,24 @@ function trackerItems(stage) {
   });
 }
 
-function statusAppearance(status) {
-  if (status === "PASS") return "success";
-  if (status === "FAIL") return "removed";
-  return "moved";
+function wizardItems(view) {
+  const current = view === "connect" ? 0 : view === "settings" ? 1 : 2;
+  return WIZARD_STEPS.map((label, index) => {
+    if (index < current) return { id: String(index), label, percentageComplete: 100, status: "visited" };
+    if (index === current) return { id: String(index), label, percentageComplete: 50, status: "current" };
+    return { id: String(index), label, percentageComplete: 0, status: "unvisited" };
+  });
+}
+
+function isConfigured(config) {
+  if (!config) return false;
+  // Seeded/sample installs (including those predating the setup flag) count as
+  // configured; the wizard only gates a truly fresh installation.
+  return config.setupComplete === true || Boolean(config.seeded);
+}
+
+function initialView(config) {
+  return isConfigured(config) ? "hub" : "connect";
 }
 
 function configToForm(config) {
@@ -95,11 +114,14 @@ function App() {
   const [spaces, setSpaces] = useState([]);
   const [memory, setMemory] = useState([]);
   const [form, setForm] = useState(null);
+  const [view, setView] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const run = data?.activeRun || null;
+  const isRunning = Boolean(run && RUNNING.includes(run.stage));
+  const showRunButton = !run || ["READY_TO_PUBLISH", "FAILED"].includes(run.stage);
 
   async function refresh(resetForm = false) {
     const next = await invoke("getState");
@@ -107,12 +129,14 @@ function App() {
     if (resetForm || !form) setForm(configToForm(next.config));
     const entries = await invoke("getMemory");
     setMemory(entries || []);
+    return next;
   }
 
   useEffect(() => {
     (async () => {
       try {
-        await refresh(true);
+        const next = await refresh(true);
+        setView(initialView(next.config));
         const [projectList, spaceList] = await Promise.all([invoke("listProjects"), invoke("listSpaces")]);
         setProjects(Array.isArray(projectList) ? projectList : projectList.items || []);
         setSpaces(Array.isArray(spaceList) ? spaceList : spaceList.items || []);
@@ -124,13 +148,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!run || !RUNNING.includes(run.stage)) return undefined;
+    if (!isRunning) return undefined;
     const timer = setInterval(() => {
       refresh(false).catch(() => {});
     }, 6000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run?.stage]);
+  }, [isRunning, run?.stage]);
 
   async function call(name, payload) {
     setBusy(name);
@@ -156,12 +180,11 @@ function App() {
     () => spaces.map((space) => ({ label: `${space.name} (${space.key})`, value: space.key })),
     [spaces]
   );
-  // UI Kit Select values are option objects, not raw strings.
-  const selectedProject = projectOptions.find((option) => option.value === form.projectKey) || null;
-  const selectedSpace = spaceOptions.find((option) => option.value === form.spaceKey) || null;
+  const selectedProject = projectOptions.find((option) => option.value === form?.projectKey) || null;
+  const selectedSpace = spaceOptions.find((option) => option.value === form?.spaceKey) || null;
   const lastQa = run?.qaHistory?.[run.qaHistory.length - 1];
 
-  if (!data || !form) {
+  if (!data || !form || !view) {
     return (
       <Stack space="space.200">
         <Spinner size="medium" />
@@ -179,28 +202,53 @@ function App() {
     }
   }
 
-  return (
-    <Stack space="space.400">
-      <Box backgroundColor="color.background.discovery.subtlest" padding="space.300">
-        <Stack space="space.200">
-          <Inline space="space.200" alignBlock="center">
-            <Stack space="space.050">
-              <Inline space="space.100" alignBlock="center">
-                <Heading as="h1" size="xlarge">
-                  NewsWire
-                </Heading>
-                <Lozenge appearance="new">Codegeist 2026</Lozenge>
-              </Inline>
-              <Text>The editorial desk that remembers.</Text>
-            </Stack>
-          </Inline>
-          <Text>
-            Scout finds the stories, the QA Editor triages and verifies them claim by claim, Research cites its
-            sources, and the Writer publishes in your house voice — Confluence is the memory, Jira is the audit trail.
-          </Text>
-        </Stack>
-      </Box>
+  async function saveConnection() {
+    const saved = await call("saveSettings", {
+      jiraProjectKey: form.projectKey,
+      confluenceSpaceKey: form.spaceKey,
+    });
+    if (saved) setView("settings");
+  }
 
+  async function finishSetup() {
+    const saved = await call("saveSettings", {
+      topicsText: form.topicsText,
+      excludeText: form.excludeText,
+      styleGuidePageId: form.styleGuidePageId,
+      jiraProjectKey: form.projectKey,
+      confluenceSpaceKey: form.spaceKey,
+      gateSelection: form.gateSelection ? "HUMAN" : "AUTO",
+      gateQa: form.gateQa ? "HUMAN" : "AUTO",
+      scheduleEnabled: form.scheduleEnabled,
+      setupComplete: true,
+    });
+    if (saved) {
+      setNotice("Newsroom configured. This is your editorial desk.");
+      setView("hub");
+      await refresh(true);
+    }
+  }
+
+  const header = (
+    <Box backgroundColor="color.background.discovery.subtlest" padding="space.300">
+      <Stack space="space.200">
+        <Inline space="space.100" alignBlock="center">
+          <Heading as="h1" size="xlarge">
+            NewsWire
+          </Heading>
+          <Lozenge appearance="new">Codegeist 2026</Lozenge>
+        </Inline>
+        <Text>The editorial desk that remembers.</Text>
+        <Text>
+          Scout finds the stories, the QA Editor triages and verifies them claim by claim, Research cites its
+          sources, and the Writer publishes in your house voice — Confluence is the memory, Jira is the audit trail.
+        </Text>
+      </Stack>
+    </Box>
+  );
+
+  const alerts = (
+    <>
       {error ? (
         <SectionMessage appearance="error" title="Something went wrong">
           {error}
@@ -211,156 +259,229 @@ function App() {
           {notice}
         </SectionMessage>
       ) : null}
+    </>
+  );
 
-      <Box backgroundColor="elevation.surface.sunken" padding="space.300">
-      <Stack space="space.200">
-        <Heading as="h2" size="medium">
-          1. Connect the newsroom
-        </Heading>
-        <Text>Pick the Jira project for the editorial tickets and the Confluence space for the newsroom wiki.</Text>
-        <Inline space="space.100">
-          <Select
-            options={projectOptions}
-            value={selectedProject}
-            placeholder="Jira project"
-            onChange={(value) => setForm({ ...form, projectKey: value?.value || "" })}
-          />
-          <Select
-            options={spaceOptions}
-            value={selectedSpace}
-            placeholder="Confluence space"
-            onChange={(value) => setForm({ ...form, spaceKey: value?.value || "" })}
-          />
-        </Inline>
-        {!data.config.seeded ? (
+  // -------------------------------------------------------------------------
+  // Wizard step 1: connect the newsroom
+  // -------------------------------------------------------------------------
+  if (view === "connect") {
+    return (
+      <Stack space="space.400">
+        {header}
+        {alerts}
+        <Box backgroundColor="color.background.information.subtlest" padding="space.200">
+          <ProgressTracker label="NewsWire setup progress" items={wizardItems(view)} />
+        </Box>
+        <Box backgroundColor="elevation.surface.sunken" padding="space.300">
+          <Stack space="space.200">
+            <Heading as="h2" size="medium">
+              1. Connect the newsroom
+            </Heading>
+            <Text>Pick the Jira project for the editorial tickets and the Confluence space for the newsroom wiki.</Text>
+            <Inline space="space.100">
+              <Select
+                options={projectOptions}
+                value={selectedProject}
+                placeholder="Jira project"
+                onChange={(value) => setForm({ ...form, projectKey: value?.value || "" })}
+              />
+              <Select
+                options={spaceOptions}
+                value={selectedSpace}
+                placeholder="Confluence space"
+                onChange={(value) => setForm({ ...form, spaceKey: value?.value || "" })}
+              />
+            </Inline>
+            {!data.config.seeded ? (
+              <LoadingButton
+                appearance="primary"
+                isLoading={busy === "seed"}
+                isDisabled={!form.projectKey}
+                onClick={async () => {
+                  const result = await call("seed", { projectKey: form.projectKey, spaceKey: form.spaceKey });
+                  if (result) {
+                    setNotice(`Demo newsroom seeded. Editorial ticket: ${result.issueKey}`);
+                    await refresh(true);
+                  }
+                }}
+              >
+                Seed demo newsroom
+              </LoadingButton>
+            ) : (
+              <Inline space="space.100" alignBlock="center">
+                <Badge>Seeded</Badge>
+                <Text>
+                  Space {data.config.confluenceSpaceKey} · Project {data.config.jiraProjectKey}
+                </Text>
+              </Inline>
+            )}
+            <Inline space="space.100">
+              <LoadingButton appearance="primary" isLoading={busy === "saveSettings"} isDisabled={!form.projectKey} onClick={saveConnection}>
+                Remember settings
+              </LoadingButton>
+              {isConfigured(data.config) ? (
+                <Button appearance="subtle" onClick={() => setView("hub")}>
+                  Back to desk
+                </Button>
+              ) : null}
+            </Inline>
+          </Stack>
+        </Box>
+      </Stack>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Wizard step 2: newsroom settings
+  // -------------------------------------------------------------------------
+  if (view === "settings") {
+    return (
+      <Stack space="space.400">
+        {header}
+        {alerts}
+        <Box backgroundColor="color.background.information.subtlest" padding="space.200">
+          <ProgressTracker label="NewsWire setup progress" items={wizardItems(view)} />
+        </Box>
+        <Box backgroundColor="elevation.surface.sunken" padding="space.300">
+          <Stack space="space.200">
+            <Heading as="h2" size="medium">
+              2. Newsroom settings
+            </Heading>
+            <Stack space="space.100">
+              <Text>Topics (one per line, `label: keyword, keyword`)</Text>
+              <TextArea
+                value={form.topicsText}
+                minimumRows={4}
+                onChange={(event) => setForm({ ...form, topicsText: event.target.value })}
+              />
+            </Stack>
+            <Stack space="space.100">
+              <Text>Exclude keywords (comma separated)</Text>
+              <Textfield
+                value={form.excludeText}
+                onChange={(event) => setForm({ ...form, excludeText: event.target.value })}
+              />
+            </Stack>
+            <Stack space="space.100">
+              <Text>Style guide Confluence page ID</Text>
+              <Textfield
+                value={form.styleGuidePageId}
+                onChange={(event) => setForm({ ...form, styleGuidePageId: event.target.value })}
+              />
+            </Stack>
+            <Inline space="space.300">
+              <Inline space="space.100" alignBlock="center">
+                <Text>Human story selection</Text>
+                <Toggle
+                  isChecked={form.gateSelection}
+                  onChange={(event) => setForm({ ...form, gateSelection: event.target.checked })}
+                />
+              </Inline>
+              <Inline space="space.100" alignBlock="center">
+                <Text>Human QA sign-off</Text>
+                <Toggle
+                  isChecked={form.gateQa}
+                  onChange={(event) => setForm({ ...form, gateQa: event.target.checked })}
+                />
+              </Inline>
+              <Inline space="space.100" alignBlock="center">
+                <Text>Daily scheduled cycle</Text>
+                <Toggle
+                  isChecked={form.scheduleEnabled}
+                  onChange={(event) => setForm({ ...form, scheduleEnabled: event.target.checked })}
+                />
+              </Inline>
+            </Inline>
+            <Inline space="space.100">
+              <Button onClick={() => setView("connect")}>Back</Button>
+              <LoadingButton appearance="primary" isLoading={busy === "saveSettings"} onClick={finishSetup}>
+                Finish setup — go to editorial desk
+              </LoadingButton>
+            </Inline>
+          </Stack>
+        </Box>
+      </Stack>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Hub: the editorial desk
+  // -------------------------------------------------------------------------
+  return (
+    <Stack space="space.400">
+      {header}
+      {alerts}
+
+      <Inline space="space.100" alignBlock="center" alignInline="end">
+        <Button appearance="subtle" iconBefore="settings" onClick={() => setView("connect")}>
+          Settings
+        </Button>
+        {showRunButton ? (
           <LoadingButton
             appearance="primary"
-            isLoading={busy === "seed"}
-            isDisabled={!form.projectKey}
+            iconBefore="send"
+            isLoading={busy === "startRun"}
+            isDisabled={!data.config.jiraProjectKey}
             onClick={async () => {
-              const result = await call("seed", { projectKey: form.projectKey, spaceKey: form.spaceKey });
-              if (result) {
-                setNotice(`Demo newsroom seeded. Editorial ticket: ${result.issueKey}`);
-                await refresh(true);
-              }
+              const started = await call("startRun", { projectKey: data.config.jiraProjectKey });
+              if (started) setNotice(`Cycle started on ${started.issueKey}.`);
             }}
           >
-            Seed demo newsroom
+            Run news cycle
           </LoadingButton>
-        ) : (
-          <Inline space="space.100" alignBlock="center">
-            <Badge>Seeded</Badge>
-            <Text>
-              Space {data.config.confluenceSpaceKey} · Project {data.config.jiraProjectKey}
-            </Text>
-          </Inline>
-        )}
-      </Stack>
-      </Box>
+        ) : null}
+      </Inline>
 
-      <Box backgroundColor="elevation.surface.sunken" padding="space.300">
-      <Stack space="space.200">
-        <Heading as="h2" size="medium">
-          2. Newsroom settings
-        </Heading>
-        <Stack space="space.100">
-          <Text>Topics (one per line, `label: keyword, keyword`)</Text>
-          <TextArea
-            value={form.topicsText}
-            minimumRows={4}
-            onChange={(event) => setForm({ ...form, topicsText: event.target.value })}
-          />
-        </Stack>
-        <Stack space="space.100">
-          <Text>Exclude keywords (comma separated)</Text>
-          <Textfield
-            value={form.excludeText}
-            onChange={(event) => setForm({ ...form, excludeText: event.target.value })}
-          />
-        </Stack>
-        <Stack space="space.100">
-          <Text>Style guide Confluence page ID</Text>
-          <Textfield
-            value={form.styleGuidePageId}
-            onChange={(event) => setForm({ ...form, styleGuidePageId: event.target.value })}
-          />
-        </Stack>
-        <Inline space="space.300">
+      {!run ? (
+        <SectionMessage appearance="information" title="No cycle yet">
+          Press Run news cycle at the top. Nothing runs until you ask for it.
+        </SectionMessage>
+      ) : (
+        <Stack space="space.200">
           <Inline space="space.100" alignBlock="center">
-            <Text>Human story selection</Text>
-            <Toggle
-              isChecked={form.gateSelection}
-              onChange={(event) => setForm({ ...form, gateSelection: event.target.checked })}
-            />
+            <Text>{run.issueKey}</Text>
+            <Lozenge appearance={stageAppearance(run.stage)}>{run.stage}</Lozenge>
+            <Text>Updated {run.updatedAt}</Text>
           </Inline>
-          <Inline space="space.100" alignBlock="center">
-            <Text>Human QA sign-off</Text>
-            <Toggle
-              isChecked={form.gateQa}
-              onChange={(event) => setForm({ ...form, gateQa: event.target.checked })}
-            />
-          </Inline>
-          <Inline space="space.100" alignBlock="center">
-            <Text>Daily scheduled cycle</Text>
-            <Toggle
-              isChecked={form.scheduleEnabled}
-              onChange={(event) => setForm({ ...form, scheduleEnabled: event.target.checked })}
-            />
-          </Inline>
-        </Inline>
-        <LoadingButton
-          isLoading={busy === "saveSettings"}
-          onClick={async () => {
-            const saved = await call("saveSettings", {
-              topicsText: form.topicsText,
-              excludeText: form.excludeText,
-              styleGuidePageId: form.styleGuidePageId,
-              jiraProjectKey: form.projectKey,
-              confluenceSpaceKey: form.spaceKey,
-              gateSelection: form.gateSelection ? "HUMAN" : "AUTO",
-              gateQa: form.gateQa ? "HUMAN" : "AUTO",
-              scheduleEnabled: form.scheduleEnabled,
-            });
-            if (saved) {
-              setNotice(`Settings saved as version ${saved.version}.`);
-              await refresh(true);
-            }
-          }}
-        >
-          Save settings
-        </LoadingButton>
-      </Stack>
-      </Box>
 
-      <Stack space="space.200">
-        <Heading as="h2" size="medium">
-          3. Editorial desk
-        </Heading>
-        {!run ? (
-          <Text>No runs yet. Seed the newsroom, then start a cycle.</Text>
-        ) : (
-          <Stack space="space.200">
+          <Box backgroundColor="color.background.information.subtlest" padding="space.200">
+            <ProgressTracker label="Editorial pipeline progress" items={trackerItems(run.stage)} />
+          </Box>
+
+          {isRunning ? (
             <Inline space="space.100" alignBlock="center">
-              <Text>{run.issueKey}</Text>
-              <Lozenge appearance={stageAppearance(run.stage)}>{run.stage}</Lozenge>
-              <Text>Updated {run.updatedAt}</Text>
+              <Spinner size="medium" label="NewsWire is working" />
+              <Text>Working… {run.stage}</Text>
             </Inline>
+          ) : null}
+          {isRunning ? <ProgressBar isIndeterminate ariaLabel={`NewsWire is working: ${run.stage}`} /> : null}
 
-            <Box backgroundColor="color.background.information.subtlest" padding="space.200">
-              <ProgressTracker label="Editorial pipeline progress" items={trackerItems(run.stage)} />
-            </Box>
-            {RUNNING.includes(run.stage) ? (
-              <ProgressBar isIndeterminate ariaLabel={`NewsWire is working: ${run.stage}`} />
-            ) : null}
-
-            <Stack space="space.200">
-              {run.candidates?.map((candidate) => {
+          {run.candidates?.length ? (
+            <Inline space="space.200" shouldWrap>
+              {run.candidates.map((candidate) => {
                 const score = run.triage?.scores?.find((item) => item.candidateId === candidate.id);
                 const isRecommended = run.recommendedId === candidate.id;
                 const isSelected = run.selectedCandidateId === candidate.id;
                 return (
-                  <Box key={candidate.id} backgroundColor="elevation.surface.sunken" padding="space.200">
+                  <Box
+                    key={candidate.id}
+                    padding="space.200"
+                    xcss={{
+                      width: "330px",
+                      borderWidth: "2px",
+                      borderStyle: "solid",
+                      borderColor: isRecommended ? "color.border.success" : "color.border.information",
+                      borderRadius: "border.radius.200",
+                      backgroundColor: "elevation.surface.sunken",
+                    }}
+                  >
                     <Stack space="space.100">
+                      <Stack alignInline="end">
+                        <Lozenge appearance={isRecommended ? "success" : "information"}>
+                          {score ? String(score.total) : candidate.id}
+                        </Lozenge>
+                      </Stack>
                       <Heading as="h3" size="small">
                         {candidate.title}
                       </Heading>
@@ -371,21 +492,10 @@ function App() {
                       </Inline>
                       <Text>{candidate.summary}</Text>
                       <Text>{candidate.sourceUrl}</Text>
-                      {score ? (
-                        <Stack space="space.050">
-                          <Inline space="space.100" alignBlock="center">
-                            <Text>Score {score.total} / 50</Text>
-                            <Text>{score.rationale}</Text>
-                          </Inline>
-                          <ProgressBar
-                            value={Math.min(1, Math.max(0, (score.total || 0) / 50))}
-                            ariaLabel={`Candidate ${candidate.id} scored ${score.total} of 50`}
-                          />
-                        </Stack>
-                      ) : null}
+                      {score ? <Text>{score.rationale}</Text> : null}
                       {run.stage === "AWAITING_SELECTION" ? (
                         <Button
-                          appearance="primary"
+                          appearance={isRecommended ? "primary" : "default"}
                           onClick={() => call("selectCandidate", { issueKey: run.issueKey, candidateId: candidate.id })}
                         >
                           Select this story
@@ -395,120 +505,100 @@ function App() {
                   </Box>
                 );
               })}
-            </Stack>
+            </Inline>
+          ) : null}
 
-            {lastQa ? (
+          {lastQa ? (
+            <Stack space="space.100">
+              <Heading as="h3" size="small">
+                QA verification matrix (attempt {lastQa.attempt})
+              </Heading>
+              <Inline space="space.100" alignBlock="center">
+                <Lozenge appearance={lastQa.verdict === "APPROVED" ? "success" : "removed"}>{lastQa.verdict}</Lozenge>
+                <Text>{lastQa.rows?.length || 0} claims checked</Text>
+                <Lozenge appearance="success">
+                  {(lastQa.rows || []).filter((row) => row.status === "PASS").length} pass
+                </Lozenge>
+                <Lozenge appearance="removed">
+                  {(lastQa.rows || []).filter((row) => row.status === "FAIL").length} fail
+                </Lozenge>
+                <Lozenge appearance="moved">
+                  {(lastQa.rows || []).filter((row) => row.status === "UNVERIFIED").length} unverified
+                </Lozenge>
+              </Inline>
+              <ProgressBar
+                appearance={lastQa.verdict === "APPROVED" ? "success" : "default"}
+                value={
+                  (lastQa.rows || []).length
+                    ? (lastQa.rows || []).filter((row) => row.status === "PASS").length / (lastQa.rows || []).length
+                    : 0
+                }
+                ariaLabel="Share of claims that passed verification"
+              />
+              {lastQa.rows?.map((row) => (
+                <Inline key={row.id} space="space.100" alignBlock="center">
+                  <Lozenge appearance={statusAppearance(row.status)}>{row.status}</Lozenge>
+                  <Text>
+                    {row.id}: {row.claim}
+                  </Text>
+                  <Text>{row.reason}</Text>
+                </Inline>
+              ))}
+            </Stack>
+          ) : null}
+
+          {run.stage === "AWAITING_QA_SIGNOFF" ? (
+            <ButtonGroup>
+              <Button appearance="primary" onClick={() => call("approveQa", { issueKey: run.issueKey, decision: "approve" })}>
+                Approve and send to Writer
+              </Button>
+              <Button onClick={() => call("approveQa", { issueKey: run.issueKey, decision: "request-changes" })}>
+                Request more research
+              </Button>
+            </ButtonGroup>
+          ) : null}
+
+          {run.package ? (
+            <Box backgroundColor="color.background.success.subtlest" padding="space.200">
               <Stack space="space.100">
                 <Heading as="h3" size="small">
-                  QA verification matrix (attempt {lastQa.attempt})
+                  Publication package
                 </Heading>
-                <Inline space="space.100" alignBlock="center">
-                  <Lozenge appearance={lastQa.verdict === "APPROVED" ? "success" : "removed"}>
-                    {lastQa.verdict}
-                  </Lozenge>
-                  <Text>{lastQa.rows?.length || 0} claims checked</Text>
-                  <Lozenge appearance="success">
-                    {(lastQa.rows || []).filter((row) => row.status === "PASS").length} pass
-                  </Lozenge>
-                  <Lozenge appearance="removed">
-                    {(lastQa.rows || []).filter((row) => row.status === "FAIL").length} fail
-                  </Lozenge>
-                  <Lozenge appearance="moved">
-                    {(lastQa.rows || []).filter((row) => row.status === "UNVERIFIED").length} unverified
-                  </Lozenge>
-                </Inline>
-                <ProgressBar
-                  appearance={lastQa.verdict === "APPROVED" ? "success" : "default"}
-                  value={
-                    (lastQa.rows || []).length
-                      ? (lastQa.rows || []).filter((row) => row.status === "PASS").length / (lastQa.rows || []).length
-                      : 0
-                  }
-                  ariaLabel="Share of claims that passed verification"
-                />
-                {lastQa.rows?.map((row) => (
-                  <Inline key={row.id} space="space.100" alignBlock="center">
-                    <Lozenge appearance={statusAppearance(row.status)}>{row.status}</Lozenge>
-                    <Text>
-                      {row.id}: {row.claim}
-                    </Text>
-                    <Text>{row.reason}</Text>
-                  </Inline>
-                ))}
+                <Heading as="h4" size="medium">
+                  {run.package.headline}
+                </Heading>
+                <Text>{run.package.metaDescription}</Text>
+                <CodeBlock text={run.package.html} language="html" />
+                <Button appearance="primary" onClick={copyPackage}>
+                  Copy HTML for WordPress
+                </Button>
               </Stack>
-            ) : null}
+            </Box>
+          ) : null}
 
-            {run.stage === "AWAITING_QA_SIGNOFF" ? (
-              <ButtonGroup>
-                <Button
-                  appearance="primary"
-                  onClick={() => call("approveQa", { issueKey: run.issueKey, decision: "approve" })}
-                >
-                  Approve and send to Writer
-                </Button>
-                <Button
-                  onClick={() => call("approveQa", { issueKey: run.issueKey, decision: "request-changes" })}
-                >
-                  Request more research
-                </Button>
-              </ButtonGroup>
-            ) : null}
-
-            {run.package ? (
-              <Box backgroundColor="color.background.success.subtlest" padding="space.200">
-                <Stack space="space.100">
-                  <Heading as="h3" size="small">
-                    Publication package
-                  </Heading>
-                  <Heading as="h4" size="medium">
-                    {run.package.headline}
-                  </Heading>
-                  <Text>{run.package.metaDescription}</Text>
-                  <CodeBlock text={run.package.html} language="html" />
-                  <Button appearance="primary" onClick={copyPackage}>
-                    Copy HTML for WordPress
-                  </Button>
-                </Stack>
-              </Box>
-            ) : null}
-
-            {run.briefPageId ? <Text>Research brief page: {run.briefPageId}</Text> : null}
-            {run.finalPageId ? <Text>Publication draft page: {run.finalPageId}</Text> : null}
-          </Stack>
-        )}
-
-        <LoadingButton
-          appearance="primary"
-          iconBefore="send"
-          isLoading={busy === "startRun"}
-          isDisabled={!form.projectKey}
-          onClick={async () => {
-            const started = await call("startRun", { projectKey: form.projectKey });
-            if (started) setNotice(`Cycle started on ${started.issueKey}. This panel refreshes while it runs.`);
-          }}
-        >
-          Run news cycle
-        </LoadingButton>
-      </Stack>
+          {run.briefPageId ? <Text>Research brief page: {run.briefPageId}</Text> : null}
+          {run.finalPageId ? <Text>Publication draft page: {run.finalPageId}</Text> : null}
+        </Stack>
+      )}
 
       <Box backgroundColor="elevation.surface.sunken" padding="space.300">
-      <Stack space="space.200">
-        <Heading as="h2" size="medium">
-          4. Editorial memory
-        </Heading>
-        <Text>Scout reads this before every search. Approved and rejected ideas both count.</Text>
-        {memory.length === 0 ? (
-          <Text>Nothing remembered yet.</Text>
-        ) : (
-          memory.slice(0, 10).map((entry, index) => (
-            <Inline key={`${entry.title}-${index}`} space="space.100" alignBlock="center">
-              <Lozenge appearance={entry.decision === "APPROVED" ? "success" : "removed"}>{entry.decision}</Lozenge>
-              <Text>{entry.title}</Text>
-              <Text>{entry.reason}</Text>
-            </Inline>
-          ))
-        )}
-      </Stack>
+        <Stack space="space.200">
+          <Heading as="h2" size="medium">
+            Editorial memory
+          </Heading>
+          <Text>Scout reads this before every search. Approved and rejected ideas both count.</Text>
+          {memory.length === 0 ? (
+            <Text>Nothing remembered yet.</Text>
+          ) : (
+            memory.slice(0, 10).map((entry, index) => (
+              <Inline key={`${entry.title}-${index}`} space="space.100" alignBlock="center">
+                <Lozenge appearance={entry.decision === "APPROVED" ? "success" : "removed"}>{entry.decision}</Lozenge>
+                <Text>{entry.title}</Text>
+                <Text>{entry.reason}</Text>
+              </Inline>
+            ))
+          )}
+        </Stack>
       </Box>
     </Stack>
   );

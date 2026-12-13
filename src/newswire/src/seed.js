@@ -86,6 +86,7 @@ export async function seedDemo({ projectKey, spaceKey, accountId, asApp = false 
   const config = await saveConfig(
     {
       seeded: true,
+      setupComplete: false,
       jiraProjectKey: projectKey,
       confluenceSpaceKey: space,
       confluenceSpaceId: spaceInfo.id,
