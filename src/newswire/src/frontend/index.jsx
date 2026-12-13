@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@forge/bridge";
-import {
+import ForgeReconciler, {
   Badge,
   Button,
   ButtonGroup,
@@ -49,7 +49,7 @@ function configToForm(config) {
   };
 }
 
-export default function App() {
+function App() {
   const [data, setData] = useState(null);
   const [projects, setProjects] = useState([]);
   const [spaces, setSpaces] = useState([]);
@@ -388,3 +388,11 @@ export default function App() {
     </Stack>
   );
 }
+
+// UI Kit frontends must be mounted through ForgeReconciler; a default export
+// alone renders nothing.
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
