@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@forge/bridge";
 import ForgeReconciler, {
   Badge,
+  Box,
   Button,
   ButtonGroup,
   CodeBlock,
@@ -9,6 +10,8 @@ import ForgeReconciler, {
   Inline,
   LoadingButton,
   Lozenge,
+  ProgressBar,
+  ProgressTracker,
   SectionMessage,
   Select,
   Spinner,
@@ -26,6 +29,43 @@ function stageAppearance(stage) {
   if (stage === "FAILED") return "removed";
   if (String(stage || "").startsWith("AWAITING")) return "moved";
   return "inprogress";
+}
+
+// Editorial pipeline steps shown in the progress tracker.
+const PIPELINE_STEPS = ["Scout", "Triage", "Research", "Verify", "Write", "Publish"];
+
+function stageIndex(stage) {
+  switch (stage) {
+    case "SCOUTING":
+      return 0;
+    case "TRIAGE":
+    case "AWAITING_SELECTION":
+      return 1;
+    case "RESEARCHING":
+      return 2;
+    case "VERIFYING":
+    case "AWAITING_QA_SIGNOFF":
+      return 3;
+    case "WRITING":
+      return 4;
+    case "READY_TO_PUBLISH":
+      return 6;
+    default:
+      return 0;
+  }
+}
+
+function trackerItems(stage) {
+  const current = stageIndex(stage);
+  return PIPELINE_STEPS.map((label, index) => {
+    if (stage === "READY_TO_PUBLISH" || index < current) {
+      return { id: String(index), label, percentageComplete: 100, status: "visited" };
+    }
+    if (index === current) {
+      return { id: String(index), label, percentageComplete: 50, status: "current" };
+    }
+    return { id: String(index), label, percentageComplete: 0, status: "unvisited" };
+  });
 }
 
 function statusAppearance(status) {
@@ -141,11 +181,25 @@ function App() {
 
   return (
     <Stack space="space.400">
-      <Inline space="space.100" alignBlock="center">
-        <Heading as="h1">NewsWire</Heading>
-        <Lozenge appearance="new">Codegeist 2026</Lozenge>
-      </Inline>
-      <Text>The editorial desk that remembers. Scout, QA, Research and Writer run on Forge.</Text>
+      <Box backgroundColor="color.background.discovery.subtlest" padding="space.300">
+        <Stack space="space.200">
+          <Inline space="space.200" alignBlock="center">
+            <Stack space="space.050">
+              <Inline space="space.100" alignBlock="center">
+                <Heading as="h1" size="xlarge">
+                  NewsWire
+                </Heading>
+                <Lozenge appearance="new">Codegeist 2026</Lozenge>
+              </Inline>
+              <Text>The editorial desk that remembers.</Text>
+            </Stack>
+          </Inline>
+          <Text>
+            Scout finds the stories, the QA Editor triages and verifies them claim by claim, Research cites its
+            sources, and the Writer publishes in your house voice — Confluence is the memory, Jira is the audit trail.
+          </Text>
+        </Stack>
+      </Box>
 
       {error ? (
         <SectionMessage appearance="error" title="Something went wrong">
@@ -158,8 +212,11 @@ function App() {
         </SectionMessage>
       ) : null}
 
+      <Box backgroundColor="elevation.surface.sunken" padding="space.300">
       <Stack space="space.200">
-        <Heading as="h2">1. Connect the newsroom</Heading>
+        <Heading as="h2" size="medium">
+          1. Connect the newsroom
+        </Heading>
         <Text>Pick the Jira project for the editorial tickets and the Confluence space for the newsroom wiki.</Text>
         <Inline space="space.100">
           <Select
@@ -199,9 +256,13 @@ function App() {
           </Inline>
         )}
       </Stack>
+      </Box>
 
+      <Box backgroundColor="elevation.surface.sunken" padding="space.300">
       <Stack space="space.200">
-        <Heading as="h2">2. Newsroom settings</Heading>
+        <Heading as="h2" size="medium">
+          2. Newsroom settings
+        </Heading>
         <Stack space="space.100">
           <Text>Topics (one per line, `label: keyword, keyword`)</Text>
           <TextArea
@@ -269,9 +330,12 @@ function App() {
           Save settings
         </LoadingButton>
       </Stack>
+      </Box>
 
       <Stack space="space.200">
-        <Heading as="h2">3. Editorial desk</Heading>
+        <Heading as="h2" size="medium">
+          3. Editorial desk
+        </Heading>
         {!run ? (
           <Text>No runs yet. Seed the newsroom, then start a cycle.</Text>
         ) : (
@@ -282,40 +346,86 @@ function App() {
               <Text>Updated {run.updatedAt}</Text>
             </Inline>
 
-            <Stack space="space.100">
+            <Box backgroundColor="color.background.information.subtlest" padding="space.200">
+              <ProgressTracker label="Editorial pipeline progress" items={trackerItems(run.stage)} />
+            </Box>
+            {RUNNING.includes(run.stage) ? (
+              <ProgressBar isIndeterminate ariaLabel={`NewsWire is working: ${run.stage}`} />
+            ) : null}
+
+            <Stack space="space.200">
               {run.candidates?.map((candidate) => {
                 const score = run.triage?.scores?.find((item) => item.candidateId === candidate.id);
+                const isRecommended = run.recommendedId === candidate.id;
+                const isSelected = run.selectedCandidateId === candidate.id;
                 return (
-                  <Stack key={candidate.id} space="space.050">
-                    <Inline space="space.100" alignBlock="center">
-                      <Text>{candidate.title}</Text>
-                      <Lozenge>{candidate.id}</Lozenge>
-                      {score ? <Lozenge appearance="information">score {score.total}</Lozenge> : null}
-                    </Inline>
-                    <Text>{candidate.summary}</Text>
-                    <Text>{candidate.sourceUrl}</Text>
-                    {run.stage === "AWAITING_SELECTION" ? (
-                      <Button
-                        appearance="primary"
-                        onClick={() => call("selectCandidate", { issueKey: run.issueKey, candidateId: candidate.id })}
-                      >
-                        Select this story
-                      </Button>
-                    ) : null}
-                  </Stack>
+                  <Box key={candidate.id} backgroundColor="elevation.surface.sunken" padding="space.200">
+                    <Stack space="space.100">
+                      <Heading as="h3" size="small">
+                        {candidate.title}
+                      </Heading>
+                      <Inline space="space.100" alignBlock="center">
+                        <Lozenge>{candidate.id}</Lozenge>
+                        {isRecommended ? <Lozenge appearance="success">QA pick</Lozenge> : null}
+                        {isSelected ? <Lozenge appearance="discovery">Selected</Lozenge> : null}
+                      </Inline>
+                      <Text>{candidate.summary}</Text>
+                      <Text>{candidate.sourceUrl}</Text>
+                      {score ? (
+                        <Stack space="space.050">
+                          <Inline space="space.100" alignBlock="center">
+                            <Text>Score {score.total} / 50</Text>
+                            <Text>{score.rationale}</Text>
+                          </Inline>
+                          <ProgressBar
+                            value={Math.min(1, Math.max(0, (score.total || 0) / 50))}
+                            ariaLabel={`Candidate ${candidate.id} scored ${score.total} of 50`}
+                          />
+                        </Stack>
+                      ) : null}
+                      {run.stage === "AWAITING_SELECTION" ? (
+                        <Button
+                          appearance="primary"
+                          onClick={() => call("selectCandidate", { issueKey: run.issueKey, candidateId: candidate.id })}
+                        >
+                          Select this story
+                        </Button>
+                      ) : null}
+                    </Stack>
+                  </Box>
                 );
               })}
             </Stack>
 
             {lastQa ? (
               <Stack space="space.100">
-                <Heading as="h3">QA verification matrix (attempt {lastQa.attempt})</Heading>
+                <Heading as="h3" size="small">
+                  QA verification matrix (attempt {lastQa.attempt})
+                </Heading>
                 <Inline space="space.100" alignBlock="center">
                   <Lozenge appearance={lastQa.verdict === "APPROVED" ? "success" : "removed"}>
                     {lastQa.verdict}
                   </Lozenge>
                   <Text>{lastQa.rows?.length || 0} claims checked</Text>
+                  <Lozenge appearance="success">
+                    {(lastQa.rows || []).filter((row) => row.status === "PASS").length} pass
+                  </Lozenge>
+                  <Lozenge appearance="removed">
+                    {(lastQa.rows || []).filter((row) => row.status === "FAIL").length} fail
+                  </Lozenge>
+                  <Lozenge appearance="moved">
+                    {(lastQa.rows || []).filter((row) => row.status === "UNVERIFIED").length} unverified
+                  </Lozenge>
                 </Inline>
+                <ProgressBar
+                  appearance={lastQa.verdict === "APPROVED" ? "success" : "default"}
+                  value={
+                    (lastQa.rows || []).length
+                      ? (lastQa.rows || []).filter((row) => row.status === "PASS").length / (lastQa.rows || []).length
+                      : 0
+                  }
+                  ariaLabel="Share of claims that passed verification"
+                />
                 {lastQa.rows?.map((row) => (
                   <Inline key={row.id} space="space.100" alignBlock="center">
                     <Lozenge appearance={statusAppearance(row.status)}>{row.status}</Lozenge>
@@ -345,13 +455,21 @@ function App() {
             ) : null}
 
             {run.package ? (
-              <Stack space="space.100">
-                <Heading as="h3">Publication package</Heading>
-                <Text>{run.package.headline}</Text>
-                <Text>{run.package.metaDescription}</Text>
-                <CodeBlock text={run.package.html} language="html" />
-                <Button onClick={copyPackage}>Copy HTML for WordPress</Button>
-              </Stack>
+              <Box backgroundColor="color.background.success.subtlest" padding="space.200">
+                <Stack space="space.100">
+                  <Heading as="h3" size="small">
+                    Publication package
+                  </Heading>
+                  <Heading as="h4" size="medium">
+                    {run.package.headline}
+                  </Heading>
+                  <Text>{run.package.metaDescription}</Text>
+                  <CodeBlock text={run.package.html} language="html" />
+                  <Button appearance="primary" onClick={copyPackage}>
+                    Copy HTML for WordPress
+                  </Button>
+                </Stack>
+              </Box>
             ) : null}
 
             {run.briefPageId ? <Text>Research brief page: {run.briefPageId}</Text> : null}
@@ -373,8 +491,11 @@ function App() {
         </LoadingButton>
       </Stack>
 
+      <Box backgroundColor="elevation.surface.sunken" padding="space.300">
       <Stack space="space.200">
-        <Heading as="h2">4. Editorial memory</Heading>
+        <Heading as="h2" size="medium">
+          4. Editorial memory
+        </Heading>
         <Text>Scout reads this before every search. Approved and rejected ideas both count.</Text>
         {memory.length === 0 ? (
           <Text>Nothing remembered yet.</Text>
@@ -388,6 +509,7 @@ function App() {
           ))
         )}
       </Stack>
+      </Box>
     </Stack>
   );
 }
