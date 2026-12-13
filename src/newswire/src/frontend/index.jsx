@@ -116,6 +116,9 @@ function App() {
     () => spaces.map((space) => ({ label: `${space.name} (${space.key})`, value: space.key })),
     [spaces]
   );
+  // UI Kit Select values are option objects, not raw strings.
+  const selectedProject = projectOptions.find((option) => option.value === form.projectKey) || null;
+  const selectedSpace = spaceOptions.find((option) => option.value === form.spaceKey) || null;
   const lastQa = run?.qaHistory?.[run.qaHistory.length - 1];
 
   if (!data || !form) {
@@ -161,15 +164,15 @@ function App() {
         <Inline space="space.100">
           <Select
             options={projectOptions}
-            value={form.projectKey || null}
+            value={selectedProject}
             placeholder="Jira project"
-            onChange={(value) => setForm({ ...form, projectKey: value })}
+            onChange={(value) => setForm({ ...form, projectKey: value?.value || "" })}
           />
           <Select
             options={spaceOptions}
-            value={form.spaceKey || null}
+            value={selectedSpace}
             placeholder="Confluence space"
-            onChange={(value) => setForm({ ...form, spaceKey: value })}
+            onChange={(value) => setForm({ ...form, spaceKey: value?.value || "" })}
           />
         </Inline>
         {!data.config.seeded ? (
