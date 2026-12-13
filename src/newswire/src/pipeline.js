@@ -1,0 +1,341 @@
+import { Queue } from "@forge/events";
+import { QUEUE_KEY, AUTO_LOOP_LIMIT } from "./lib/constants";
+import { getRun, saveRun, appendMemoryEntry, getMemoryEntries } from "./lib/state";
+import { discoverNews } from "./lib/rss";
+import { fetchArticle } from "./lib/reader";
+import { askJson } from "./lib/llm";
+import { scoutPrompt, triagePrompt, researchPrompt, writerPrompt } from "./lib/prompts";
+import { deterministicMatrix, semanticMatrix, verdictFor, critiqueFor } from "./lib/qa";
+import { getMemoryDigest } from "./lib/memory";
+import { createPage, getPage, upsertPage, appendToPage, resolveSpaceId } from "./lib/confluence";
+import { addComment, setStageLabel, createEditorialIssue } from "./lib/jira";
+import { buildPackage } from "./lib/package";
+import { escapeHtml, markdownToStorage, jaccard, truncate } from "./lib/text";
+import { getConfig } from "./lib/config";
+
+const queue = new Queue({ key: QUEUE_KEY });
+
+async function enqueue(issueKey, stage) {
+  await queue.push({ body: { issueKey, stage } });
+}
+
+async function setStage(run, stage) {
+  run.stage = stage;
+  await saveRun(run);
+  await setStageLabel(run.issueKey, stage, { asApp: true });
+}
+
+// ---------------------------------------------------------------------------
+// Entry points called by the UI resolver
+// ---------------------------------------------------------------------------
+
+export async function startRun({ projectKey, accountId, asApp = false }) {
+  const config = await getConfig();
+  if (!config.jiraProjectKey && !projectKey) throw new Error("Configure a Jira project first.");
+  const targetProject = projectKey || config.jiraProjectKey;
+
+  const issueKey = await createEditorialIssue({
+    projectKey: targetProject,
+    summary: `NewsWire editorial run ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
+    description: "Automated editorial cycle. Watch this ticket for the agent audit trail.",
+    asApp,
+  });
+
+  const run = {
+    issueKey,
+    stage: "SCOUTING",
+    startedAt: new Date().toISOString(),
+    startedBy: accountId || "unknown",
+    configVersion: config.version,
+    config,
+    candidates: [],
+    selectedCandidateId: null,
+    recommendedId: null,
+    triage: null,
+    brief: null,
+    briefPageId: null,
+    qaHistory: [],
+    autoLoops: 0,
+    revisionNotes: [],
+    package: null,
+    finalPageId: null,
+  };
+
+  await saveRun(run);
+  await addComment(issueKey, "NewsWire run started. Stage: SCOUTING.", { asApp });
+  await setStageLabel(issueKey, "SCOUTING", { asApp });
+  await enqueue(issueKey, "SCOUT");
+  return { issueKey };
+}
+
+export async function selectCandidate({ issueKey, candidateId }) {
+  const run = await getRun(issueKey);
+  if (!run) throw new Error("Run not found.");
+  if (run.stage !== "AWAITING_SELECTION") throw new Error(`Run is in ${run.stage}, not awaiting selection.`);
+
+  run.selectedCandidateId = candidateId;
+  await setStage(run, "RESEARCHING");
+  // Audit-trail comments are posted as the app so they work from every trigger.
+  await addComment(issueKey, `Editor selected candidate ${candidateId}.`, { asApp: true });
+  await enqueue(issueKey, "RESEARCH");
+  return run;
+}
+
+export async function approveQa({ issueKey, decision }) {
+  const run = await getRun(issueKey);
+  if (!run) throw new Error("Run not found.");
+  if (run.stage !== "AWAITING_QA_SIGNOFF") throw new Error(`Run is in ${run.stage}, not awaiting QA sign-off.`);
+
+  if (decision === "approve") {
+    await setStage(run, "WRITING");
+    await enqueue(issueKey, "WRITE");
+  } else {
+    const last = run.qaHistory[run.qaHistory.length - 1];
+    run.revisionNotes = (last?.rows || [])
+      .filter((row) => row.status !== "PASS")
+      .map((row) => `${row.id}: ${row.reason} (${row.claim})`);
+    await setStage(run, "RESEARCHING");
+    await enqueue(issueKey, "RESEARCH");
+  }
+  return run;
+}
+
+// ---------------------------------------------------------------------------
+// Async pipeline
+// ---------------------------------------------------------------------------
+
+export async function orchestrator(event) {
+  const { issueKey, stage } = event.body || {};
+  if (!issueKey || !stage) return;
+
+  const run = await getRun(issueKey);
+  if (!run) return;
+
+  try {
+    if (stage === "SCOUT") await scout(run);
+    else if (stage === "TRIAGE") await triage(run);
+    else if (stage === "RESEARCH") await research(run);
+    else if (stage === "VERIFY") await verify(run);
+    else if (stage === "WRITE") await write(run);
+  } catch (error) {
+    run.stage = "FAILED";
+    run.error = String(error);
+    await saveRun(run);
+    await setStageLabel(issueKey, "FAILED", { asApp: true }).catch(() => {});
+    await addComment(issueKey, `NewsWire failed in ${stage}: ${String(error).slice(0, 800)}`, { asApp: true }).catch(() => {});
+    throw error;
+  }
+}
+
+async function scout(run) {
+  await setStage(run, "SCOUTING");
+  const memoryDigest = await getMemoryDigest();
+  const items = await discoverNews({
+    topics: run.config.topics,
+    excludeKeywords: run.config.excludeKeywords,
+    freshnessHours: run.config.freshnessHours,
+  });
+  if (!items.length) throw new Error("No fresh stories found for these topics. Try broader keywords.");
+
+  const result = await askJson(scoutPrompt({ config: run.config, memoryDigest, items }));
+  const memory = await getMemoryEntries();
+
+  const candidates = (result.candidates || [])
+    .filter((candidate) => !memory.some((entry) => jaccard(candidate.title, entry.title) > 0.72))
+    .slice(0, run.config.maxCandidates || 3)
+    .map((candidate, index) => ({ ...candidate, id: candidate.id || `c${index + 1}` }));
+
+  if (!candidates.length) throw new Error("Every candidate was too similar to a past story. Add a new topic.");
+
+  run.candidates = candidates;
+  await setStage(run, "TRIAGE");
+  await addComment(
+    run.issueKey,
+    `Scout found ${candidates.length} candidates:\n${candidates
+      .map((candidate, index) => `${index + 1}. ${candidate.title} — ${candidate.sourceUrl}`)
+      .join("\n")}`,
+    { asApp: true }
+  );
+  await enqueue(run.issueKey, "TRIAGE");
+}
+
+async function triage(run) {
+  await setStage(run, "TRIAGE");
+  const result = await askJson(triagePrompt({ config: run.config, candidates: run.candidates }));
+  const scores = result.scores || [];
+  const best = scores.slice().sort((a, b) => (b.total || 0) - (a.total || 0))[0];
+  const recommendedId = result.recommendedId || best?.candidateId || run.candidates[0].id;
+
+  run.triage = result;
+  run.recommendedId = recommendedId;
+
+  if (run.config.gates.storySelection === "HUMAN") {
+    await setStage(run, "AWAITING_SELECTION");
+    await addComment(
+      run.issueKey,
+      `QA triage recommends ${recommendedId}: ${result.recommendation || ""}\nScorecard:\n${scores
+        .map((score) => `${score.candidateId}: total ${score.total} (${score.rationale || ""})`)
+        .join("\n")}\nWaiting for the editor to choose in the NewsWire console.`,
+      { asApp: true }
+    );
+    return;
+  }
+
+  run.selectedCandidateId = recommendedId;
+  await setStage(run, "RESEARCHING");
+  await addComment(run.issueKey, `QA triage selected ${recommendedId} in autonomous mode.`, { asApp: true });
+  await enqueue(run.issueKey, "RESEARCH");
+}
+
+async function research(run) {
+  await setStage(run, "RESEARCHING");
+  const candidate =
+    run.candidates.find((item) => item.id === run.selectedCandidateId) || run.candidates[0];
+  if (!candidate) throw new Error("No candidate selected.");
+
+  const primary = await fetchArticle(candidate.sourceUrl, candidate.summary);
+  const sources = [
+    {
+      url: primary.url || candidate.sourceUrl,
+      title: candidate.title,
+      text: primary.text || candidate.summary,
+      fetched: primary.ok,
+    },
+  ];
+
+  const result = await askJson({ ...researchPrompt({ config: run.config, candidate, sources, revisionNotes: run.revisionNotes }), maxTokens: 8000 });
+  run.brief = { ...result, fetchedSources: sources, candidate };
+  run.revisionNotes = [];
+
+  const storage = `<h1>Research brief: ${escapeHtml(candidate.title)}</h1>
+<p><strong>Thesis:</strong> ${escapeHtml(result.thesis || "")}</p>
+<h2>Claims and evidence</h2>
+<table><tbody>${(result.claims || [])
+    .map(
+      (claim) =>
+        `<tr><td>${escapeHtml(claim.id || "")}</td><td>${escapeHtml(claim.text || "")}</td><td><a href="${escapeHtml(
+          claim.sourceUrl || ""
+        )}">source</a></td><td>${escapeHtml(claim.quote || "")}</td></tr>`
+    )
+    .join("")}</tbody></table>
+<h2>First draft</h2>
+${markdownToStorage(result.draft || "")}`;
+
+  const page = await upsertPage({
+    spaceId: run.config.confluenceSpaceId || (await resolveSpaceId(run.config.confluenceSpaceKey, { asApp: true })),
+    title: truncate(`Brief: ${candidate.title}`, 240),
+    storage,
+    parentId: run.config.newsroomParentPageId,
+    asApp: true,
+  });
+  run.briefPageId = page.id;
+
+  await setStage(run, "VERIFYING");
+  await addComment(run.issueKey, `Research brief ready: ${result.claims?.length || 0} claims. Brief page ${page.id}.`, {
+    asApp: true,
+  });
+  await enqueue(run.issueKey, "VERIFY");
+}
+
+async function verify(run) {
+  await setStage(run, "VERIFYING");
+  const claims = run.brief?.claims || [];
+  const sources = run.brief?.fetchedSources || [];
+
+  let rows = deterministicMatrix({ claims, sources });
+  rows = await semanticMatrix({ config: run.config, draft: run.brief?.draft || "", rows, sources });
+
+  const verdict = verdictFor(rows);
+  const attempt = run.qaHistory.length + 1;
+  run.qaHistory.push({ attempt, verdict, rows, at: new Date().toISOString() });
+
+  await addComment(
+    run.issueKey,
+    `QA attempt ${attempt}: ${verdict}\n${rows
+      .map((row) => `[${row.status}] ${row.id}: ${row.claim} — ${row.reason}`)
+      .join("\n")}`,
+    { asApp: true }
+  );
+
+  if (verdict === "DECLINED") {
+    const maxLoops = run.config.qa?.maxAutoLoops ?? AUTO_LOOP_LIMIT;
+    if (run.autoLoops < maxLoops) {
+      run.autoLoops += 1;
+      run.revisionNotes = critiqueFor(rows);
+      await setStage(run, "RESEARCHING");
+      await addComment(run.issueKey, `Auto-revision ${run.autoLoops}/${maxLoops} started.`, { asApp: true });
+      await enqueue(run.issueKey, "RESEARCH");
+      return;
+    }
+    await setStage(run, "AWAITING_QA_SIGNOFF");
+    await addComment(run.issueKey, "Auto-revision limit reached. A human editor must decide.", { asApp: true });
+    return;
+  }
+
+  if (run.config.gates.qaFactCheck === "HUMAN") {
+    await setStage(run, "AWAITING_QA_SIGNOFF");
+    await addComment(run.issueKey, "QA approved. Waiting for human sign-off.", { asApp: true });
+    return;
+  }
+
+  await setStage(run, "WRITING");
+  await enqueue(run.issueKey, "WRITE");
+}
+
+async function write(run) {
+  await setStage(run, "WRITING");
+  const candidate = run.brief?.candidate || run.candidates[0];
+
+  let styleGuide = "No style guide configured.";
+  if (run.config.styleGuidePageId) {
+    try {
+      const page = await getPage(run.config.styleGuidePageId, { asApp: true });
+      styleGuide = truncate(page.body?.storage?.value || "", 8000);
+    } catch {
+      // Keep the fallback; the writer can still work.
+    }
+  }
+  const pastArticles = await getMemoryDigest(8);
+
+  // The writer needs the approved claims/draft, not the raw fetched article text.
+  const { fetchedSources, ...briefForWriter } = run.brief || {};
+  const result = await askJson({
+    ...writerPrompt({ config: run.config, brief: briefForWriter, styleGuide, pastArticles }),
+    maxTokens: 8000,
+  });
+  const pkg = buildPackage(result);
+  run.package = pkg;
+
+  const page = await createPage({
+    spaceId: run.config.confluenceSpaceId || (await resolveSpaceId(run.config.confluenceSpaceKey, { asApp: true })),
+    title: truncate(`Draft: ${result.headline || candidate.title}`, 240),
+    storage: markdownToStorage(result.bodyMarkdown || ""),
+    parentId: run.config.newsroomParentPageId,
+    asApp: true,
+  });
+  run.finalPageId = page.id;
+
+  const entry = {
+    date: new Date().toISOString().slice(0, 10),
+    title: candidate.title,
+    decision: "APPROVED",
+    reason: "QA approved and a publication draft was created.",
+    issueKey: run.issueKey,
+    negativeKeywords: [],
+  };
+  await appendMemoryEntry(entry);
+
+  if (run.config.memoryPageId) {
+    const snippet = `<p><strong>${escapeHtml(entry.date)}</strong> — ${escapeHtml(entry.title)}: ${escapeHtml(
+      entry.decision
+    )}. ${escapeHtml(entry.reason)} (${escapeHtml(run.issueKey)})</p>`;
+    await appendToPage(run.config.memoryPageId, snippet, { asApp: true }).catch(() => {});
+  }
+
+  await setStage(run, "READY_TO_PUBLISH");
+  await addComment(
+    run.issueKey,
+    `Publication draft created: ${page.id}\nHeadline: ${result.headline}\nThe CMS package is available in the NewsWire console.`,
+    { asApp: true }
+  );
+}

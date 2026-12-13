@@ -1,0 +1,54 @@
+{
+  "skills": {
+    "forge-app-builder": {
+      "commit": "73765c9f6a8b32981756cbb78a20144dce49420a",
+      "computedHash": "fa2c7a5d636cd5ce83b3b14e1bed4ad90193761b07ea157caa770f6a4dd1f3d4",
+      "skillPath": "skills/forge-app-builder/SKILL.md",
+      "source": "atlassian/forge-skills",
+      "sourceType": "github"
+    },
+    "forge-app-review": {
+      "commit": "73765c9f6a8b32981756cbb78a20144dce49420a",
+      "computedHash": "828a3ce623e31c08cfedee4aae6ecd3386c067a009e8d21cbf121950cf6aba34",
+      "skillPath": "skills/forge-app-review/SKILL.md",
+      "source": "atlassian/forge-skills",
+      "sourceType": "github"
+    },
+    "forge-connector": {
+      "commit": "73765c9f6a8b32981756cbb78a20144dce49420a",
+      "computedHash": "29db1832d29a4db0d3c4b4185fd47cc50ece71225de2c18a47ec3a7b56382177",
+      "skillPath": "skills/forge-connector/SKILL.md",
+      "source": "atlassian/forge-skills",
+      "sourceType": "github"
+    },
+    "forge-cost-optimizer": {
+      "commit": "73765c9f6a8b32981756cbb78a20144dce49420a",
+      "computedHash": "5d20edb44f0909625eddef8cd90de53b6fecf67bb1a7b69a8eec93e2bfa7d148",
+      "skillPath": "skills/forge-cost-optimizer/SKILL.md",
+      "source": "atlassian/forge-skills",
+      "sourceType": "github"
+    },
+    "forge-debugger": {
+      "commit": "73765c9f6a8b32981756cbb78a20144dce49420a",
+      "computedHash": "1829b061ce45ab61df3cda61556faa3f3de3bc05b371a41476d696881bd4650e",
+      "skillPath": "skills/forge-debugger/SKILL.md",
+      "source": "atlassian/forge-skills",
+      "sourceType": "github"
+    },
+    "forge-onboarding": {
+      "commit": "73765c9f6a8b32981756cbb78a20144dce49420a",
+      "computedHash": "5d0b728b53f90a2eda4a9d7f9d46cb99f89f5f583ed775effe0b442ce4187c3d",
+      "skillPath": "skills/forge-onboarding/SKILL.md",
+      "source": "atlassian/forge-skills",
+      "sourceType": "github"
+    },
+    "forge-security-review": {
+      "commit": "73765c9f6a8b32981756cbb78a20144dce49420a",
+      "computedHash": "a402f3b14722861ea83d4ced2301fb9b46cd40039f3baa36a2b36a966e4c3000",
+      "skillPath": "skills/forge-security-review/SKILL.md",
+      "source": "atlassian/forge-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

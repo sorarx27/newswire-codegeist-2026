@@ -1,0 +1,116 @@
+import Resolver from "@forge/resolver";
+import { getConfig, saveConfig } from "./lib/config";
+import { listProjects } from "./lib/jira";
+import { listSpaces, resolveSpaceId } from "./lib/confluence";
+import { seedDemo } from "./seed";
+import { startRun, selectCandidate, approveQa } from "./pipeline";
+import { listRuns, getRun, getMemoryEntries } from "./lib/state";
+
+const appResolver = new Resolver();
+
+function parseTopics(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [maybeLabel, maybeKeywords] = line.includes(":") ? line.split(/:(.+)/) : ["", line];
+      const label = maybeLabel.trim();
+      const keywords = (maybeKeywords || "")
+        .split(",")
+        .map((word) => word.trim())
+        .filter(Boolean);
+      return { label: label || keywords[0] || "Topic", keywords, weight: 1 };
+    })
+    .filter((topic) => topic.keywords.length);
+}
+
+appResolver.define("getState", async () => {
+  const [config, runs] = await Promise.all([getConfig(), listRuns()]);
+  const activeRun = runs[0] || null;
+  return {
+    config,
+    runs: runs.map((run) => ({
+      issueKey: run.issueKey,
+      stage: run.stage,
+      updatedAt: run.updatedAt,
+      candidates: run.candidates?.length || 0,
+    })),
+    activeRun,
+  };
+});
+
+appResolver.define("listProjects", async () => {
+  try {
+    return await listProjects();
+  } catch (error) {
+    return { error: String(error), items: [] };
+  }
+});
+
+appResolver.define("listSpaces", async () => {
+  try {
+    return await listSpaces();
+  } catch (error) {
+    return { error: String(error), items: [] };
+  }
+});
+
+appResolver.define("saveSettings", async ({ payload, context }) => {
+  const patch = {};
+  if (payload.topicsText !== undefined) patch.topics = parseTopics(payload.topicsText);
+  if (payload.excludeText !== undefined) {
+    patch.excludeKeywords = String(payload.excludeText)
+      .split(",")
+      .map((word) => word.trim())
+      .filter(Boolean);
+  }
+  if (payload.styleGuidePageId !== undefined) patch.styleGuidePageId = payload.styleGuidePageId.trim();
+  if (payload.jiraProjectKey !== undefined) patch.jiraProjectKey = payload.jiraProjectKey;
+  if (payload.confluenceSpaceKey !== undefined) {
+    patch.confluenceSpaceKey = payload.confluenceSpaceKey;
+    try {
+      patch.confluenceSpaceId = await resolveSpaceId(payload.confluenceSpaceKey);
+    } catch {
+      patch.confluenceSpaceId = "";
+    }
+  }
+  if (payload.gateSelection !== undefined || payload.gateQa !== undefined) {
+    const gates = { ...(await getConfig()).gates };
+    if (payload.gateSelection !== undefined) gates.storySelection = payload.gateSelection;
+    if (payload.gateQa !== undefined) gates.qaFactCheck = payload.gateQa;
+    patch.gates = gates;
+  }
+  if (payload.scheduleEnabled !== undefined) patch.schedule = { enabled: Boolean(payload.scheduleEnabled) };
+  return saveConfig(patch, context.accountId);
+});
+
+appResolver.define("seed", async ({ payload, context }) => {
+  return seedDemo({
+    projectKey: payload.projectKey,
+    spaceKey: payload.spaceKey,
+    accountId: context.accountId,
+  });
+});
+
+appResolver.define("startRun", async ({ payload, context }) => {
+  return startRun({ projectKey: payload.projectKey, accountId: context.accountId });
+});
+
+appResolver.define("selectCandidate", async ({ payload }) => {
+  return selectCandidate({ issueKey: payload.issueKey, candidateId: payload.candidateId });
+});
+
+appResolver.define("approveQa", async ({ payload }) => {
+  return approveQa({ issueKey: payload.issueKey, decision: payload.decision });
+});
+
+appResolver.define("getRun", async ({ payload }) => {
+  return getRun(payload.issueKey);
+});
+
+appResolver.define("getMemory", async () => {
+  return getMemoryEntries();
+});
+
+export const resolver = appResolver.getDefinitions();

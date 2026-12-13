@@ -1,0 +1,154 @@
+modules:
+  # Main console: settings, run controls, candidate review, QA matrix, package export.
+  jira:globalPage:
+    - key: newswire-console
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: NewsWire
+
+  # UI resolver plus the async pipeline and demo seeding.
+  function:
+    - key: resolver
+      handler: index.resolver
+    - key: orchestrator
+      handler: pipeline.orchestrator
+      timeoutSeconds: 900
+    - key: seed
+      handler: seed.seed
+    - key: score-candidates-fn
+      handler: rovo.scoreCandidates
+    - key: record-verdict-fn
+      handler: rovo.recordVerdict
+    - key: scheduler
+      handler: scheduler.tick
+
+  # The pipeline runs asynchronously so it can exceed the 25s UI limit.
+  consumer:
+    - key: pipeline-consumer
+      queue: newswire-pipeline
+      function: orchestrator
+
+  # Optional daily cycle: hourly tick checks the per-installation schedule.
+  scheduledTrigger:
+    - key: daily-cycle
+      function: scheduler
+      interval: hour
+
+  # Tools the Rovo agent can call. Actions are Forge functions exposed to Rovo.
+  action:
+    - key: score-candidates
+      name: Score story candidates
+      function: score-candidates-fn
+      actionVerb: GET
+      description: Score and rank three candidate news stories for editorial selection.
+      inputs:
+        candidates:
+          title: Candidates
+          type: string
+          required: true
+          description: JSON array of candidate stories with titles, summaries and sources.
+    - key: record-verdict
+      name: Record QA verdict
+      function: record-verdict-fn
+      actionVerb: UPDATE
+      description: Summarize a QA verdict and claim matrix for the editorial ticket.
+      inputs:
+        verdict:
+          title: Verdict
+          type: string
+          required: true
+          description: APPROVED or DECLINED.
+        matrix:
+          title: Claim matrix
+          type: string
+          required: true
+          description: JSON array of claim verification rows.
+
+  # One editor-in-chief agent with focused skills is the hub of the pipeline.
+  rovo:agent:
+    - key: newswire-editor
+      name: NewsWire Editor
+      description: The editor-in-chief for the NewsWire editorial pipeline.
+      icon: resource:logo;newswire-mark-96.png
+      prompt: resource:prompts;editor-agent.txt
+      conversationStarters:
+        - Score the latest story candidates
+        - Verify a draft before it goes to the writer
+      actions:
+        - score-candidates
+        - record-verdict
+      skills:
+        - triage-candidates
+        - verify-draft
+
+  # Expose the editor's tools to customer-built agents in Rovo Studio (MCP bonus).
+  rovo:mcp:
+    - key: newswire-mcp
+      name: NewsWire MCP
+      tools:
+        - score-candidates
+        - record-verdict
+
+  rovo:skill:
+    - key: triage-candidates
+      source:
+        dir: skills/triage-candidates
+      dependencies:
+        tools:
+          - score-candidates
+    - key: verify-draft
+      source:
+        dir: skills/verify-draft
+      dependencies:
+        tools:
+          - record-verdict
+
+  # Atlassian-hosted models, so judges need no external model key.
+  llm:
+    - key: newswire-llm
+      model:
+        - claude
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+  - key: logo
+    path: static
+  - key: prompts
+    path: prompts
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  rovo:
+    tag: newswire
+    description: AI editorial desk for newsrooms on Atlassian
+    keywords:
+      - newsroom
+      - editorial
+      - fact-check
+  id: ari:cloud:ecosystem::app/2089449d-36c1-476d-8748-59863447c82e
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:space:confluence
+    - write:space:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - address: news.google.com
+        - address: r.jina.ai
