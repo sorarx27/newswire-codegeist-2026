@@ -164,6 +164,7 @@ function App() {
   const [expandedId, setExpandedId] = useState(null);
   const [tabIndex, setTabIndex] = useState(0);
   const [draftDetail, setDraftDetail] = useState(null);
+  const [savedDetail, setSavedDetail] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -273,6 +274,19 @@ function App() {
       setNotice(`${label} copied to clipboard.`);
     } catch {
       setError("Clipboard blocked by the browser. Select the article text above and copy it manually.");
+    }
+  }
+
+  async function openSaved(savedIssueKey) {
+    setBusy("getSavedStory");
+    setError("");
+    try {
+      const detail = await invoke("getSavedStory", { savedIssueKey });
+      setSavedDetail(detail);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setBusy("");
     }
   }
 
@@ -686,7 +700,62 @@ function App() {
     </Stack>
   );
 
-  const savedContent = (
+  const savedContent = savedDetail ? (
+    <Stack space="space.200">
+      <Inline space="space.100" alignBlock="center">
+        <Button appearance="subtle" iconBefore="arrow-left" onClick={() => setSavedDetail(null)}>
+          Back to saved topics
+        </Button>
+        <Lozenge>{savedDetail.savedIssueKey}</Lozenge>
+        {savedDetail.status ? <Lozenge appearance="moved">{savedDetail.status}</Lozenge> : null}
+        {savedDetail.score ? <Lozenge appearance="information">{savedDetail.score.total}</Lozenge> : null}
+      </Inline>
+
+      <Stack space="space.100">
+        <Heading as="h2" size="large">
+          {savedDetail.candidate?.title}
+        </Heading>
+        <Box backgroundColor="elevation.surface.sunken" padding="space.200">
+          <Stack space="space.100">
+            <Text>{savedDetail.candidate?.summary}</Text>
+            {savedDetail.candidate?.sourceUrl ? (
+              <Inline space="space.050" alignBlock="center">
+                <Text>Source:</Text>
+                <Link href={savedDetail.candidate.sourceUrl} openNewTab>
+                  {savedDetail.candidate.sourceName || "Source"}
+                </Link>
+              </Inline>
+            ) : null}
+            {savedDetail.score?.rationale ? <Text>{savedDetail.score.rationale}</Text> : null}
+            <Text>
+              Saved {savedDetail.savedAt || ""}
+              {savedDetail.fromIssueKey ? ` · From cycle ${savedDetail.fromIssueKey}` : ""}
+            </Text>
+          </Stack>
+        </Box>
+      </Stack>
+
+      <Inline space="space.100" alignBlock="center">
+        <LoadingButton
+          appearance="primary"
+          iconBefore="send"
+          isLoading={busy === "runSavedTopic"}
+          onClick={async () => {
+            const started = await call("runSavedTopic", { savedIssueKey: savedDetail.savedIssueKey });
+            if (started?.issueKey) {
+              setSessionIssueKey(started.issueKey);
+              setSavedDetail(null);
+              setTabIndex(1);
+              setNotice(`Cycle ${started.issueKey} started from saved topic ${savedDetail.savedIssueKey}.`);
+            }
+          }}
+        >
+          Run this topic
+        </LoadingButton>
+        <Text>Starts a new cycle at Research — Scout and Triage are skipped; you already chose this story.</Text>
+      </Inline>
+    </Stack>
+  ) : (
     <Stack space="space.200">
       {savedList.length === 0 ? (
         <SectionMessage appearance="information" title="Nothing saved for later">
@@ -706,6 +775,16 @@ function App() {
                 <Lozenge appearance="information">newswire-saved-for-later</Lozenge>
               </Inline>
               <Text>Saved {story.created}</Text>
+              <Inline space="space.100">
+                <LoadingButton
+                  appearance="primary"
+                  isLoading={busy === "getSavedStory"}
+                  iconBefore="document"
+                  onClick={() => openSaved(story.key)}
+                >
+                  View topic
+                </LoadingButton>
+              </Inline>
             </Stack>
           </Box>
         ))

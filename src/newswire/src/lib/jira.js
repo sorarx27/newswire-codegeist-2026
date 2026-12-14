@@ -83,6 +83,32 @@ export async function searchSavedStories(projectKey) {
   }));
 }
 
+// Reads a saved-for-later ticket back as plain text (Cloud returns ADF).
+function adfToText(node) {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  let out = node.text || "";
+  for (const child of node.content || []) out += adfToText(child);
+  if (node.type === "paragraph" || node.type === "heading") out += "\n\n";
+  return out;
+}
+
+export async function getIssueText(issueKey) {
+  const response = await api.asUser().requestJira(
+    route`/rest/api/2/issue/${issueKey}?fields=summary,description,status,labels,created`
+  );
+  if (!response.ok) throw new Error(`Could not read ${issueKey}: ${response.status}`);
+  const data = await response.json();
+  return {
+    key: data.key,
+    summary: data.fields?.summary || "",
+    status: data.fields?.status?.name || "",
+    created: data.fields?.created || "",
+    labels: data.fields?.labels || [],
+    text: adfToText(data.fields?.description).trim(),
+  };
+}
+
 // Uses labels instead of custom workflow statuses so the app works in any Jira project.
 export async function setStageLabel(issueKey, stage, { asApp = false } = {}) {
   const jira = client(asApp);

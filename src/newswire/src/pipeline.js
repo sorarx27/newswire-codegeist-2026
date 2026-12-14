@@ -1,6 +1,6 @@
 import { Queue } from "@forge/events";
 import { QUEUE_KEY, AUTO_LOOP_LIMIT } from "./lib/constants";
-import { getRun, saveRun, appendMemoryEntry, getMemoryEntries } from "./lib/state";
+import { getRun, saveRun, appendMemoryEntry, getMemoryEntries, saveSavedCandidate, getSavedCandidate } from "./lib/state";
 import { discoverNews } from "./lib/rss";
 import { fetchArticle } from "./lib/reader";
 import { askJson } from "./lib/llm";
@@ -8,7 +8,7 @@ import { scoutPrompt, triagePrompt, researchPrompt, writerPrompt } from "./lib/p
 import { deterministicMatrix, semanticMatrix, verdictFor, critiqueFor } from "./lib/qa";
 import { getMemoryDigest } from "./lib/memory";
 import { createPage, getPage, upsertPage, appendToPage, resolveSpaceId } from "./lib/confluence";
-import { addComment, setStageLabel, createEditorialIssue } from "./lib/jira";
+import { addComment, setStageLabel, createEditorialIssue, getIssueText } from "./lib/jira";
 import { buildPackage } from "./lib/package";
 import { escapeHtml, markdownToStorage, jaccard, truncate } from "./lib/text";
 import { getConfig } from "./lib/config";
@@ -130,6 +130,13 @@ export async function saveForLater({ issueKey, candidateId }) {
     labels: ["newswire-saved-for-later"],
   });
 
+  await saveSavedCandidate(savedIssueKey, {
+    candidate,
+    score: score || null,
+    fromIssueKey: issueKey,
+    savedAt: new Date().toISOString(),
+  });
+
   const entry = {
     date: new Date().toISOString().slice(0, 10),
     title: candidate.title,
@@ -149,6 +156,92 @@ export async function saveForLater({ issueKey, candidateId }) {
 
   await addComment(issueKey, `Saved for later: "${candidate.title}" → ${savedIssueKey}`, { asApp: true });
   return { savedIssueKey };
+}
+
+// Loads a saved topic for the detail view / re-run. Prefers the full payload
+// stored at save time; falls back to parsing the Jira ticket description
+// (covers stories saved before payloads were stored).
+export async function getSavedTopic(savedIssueKey) {
+  const stored = await getSavedCandidate(savedIssueKey);
+  if (stored?.candidate) {
+    return {
+      savedIssueKey,
+      candidate: stored.candidate,
+      score: stored.score || null,
+      fromIssueKey: stored.fromIssueKey || null,
+      savedAt: stored.savedAt || null,
+    };
+  }
+
+  const issue = await getIssueText(savedIssueKey);
+  const text = issue.text || "";
+  const sourceMatch = text.match(/Source:\s*(https?:\/\/\S+)/);
+  const scoreMatch = text.match(/QA score:\s*(\d+)\/50\s*[—-]\s*(.+)/);
+  const summary = text.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean)[0] || issue.summary;
+
+  return {
+    savedIssueKey,
+    candidate: {
+      id: "c1",
+      title: issue.summary,
+      summary,
+      sourceUrl: sourceMatch ? sourceMatch[1] : "",
+      sourceName: "",
+      publishedAt: "",
+      angle: "",
+      whyFit: "Saved for later",
+    },
+    score: scoreMatch ? { candidateId: "c1", total: Number(scoreMatch[1]), rationale: scoreMatch[2].trim() } : null,
+    fromIssueKey: (text.match(/cycle\s+([A-Z]+-\d+)/) || [])[1] || null,
+    savedAt: issue.created || null,
+    status: issue.status || "",
+  };
+}
+
+// Starts a fresh cycle from a saved topic, skipping Scout and Triage: the
+// editor already chose this story, so the pipeline enters at Research.
+export async function runSavedTopic({ savedIssueKey }) {
+  const saved = await getSavedTopic(savedIssueKey);
+  const candidate = saved.candidate;
+  if (!candidate?.title) throw new Error("Saved topic has no candidate data.");
+
+  const config = await getConfig();
+  const issueKey = await createEditorialIssue({
+    projectKey: config.jiraProjectKey,
+    summary: `NewsWire editorial run (saved topic ${savedIssueKey})`,
+    description: `Started from saved-for-later ticket ${savedIssueKey}: ${candidate.title}`,
+    asApp: true,
+  });
+
+  const run = {
+    issueKey,
+    stage: "RESEARCHING",
+    startedAt: new Date().toISOString(),
+    startedBy: "saved-for-later",
+    configVersion: config.version,
+    config,
+    candidates: [candidate],
+    selectedCandidateId: candidate.id,
+    recommendedId: candidate.id,
+    triage: saved.score
+      ? { scores: [saved.score], recommendedId: candidate.id, recommendation: "Restored from a saved-for-later topic chosen by an editor." }
+      : null,
+    brief: null,
+    briefPageId: null,
+    qaHistory: [],
+    autoLoops: 0,
+    revisionNotes: [],
+    package: null,
+    finalPageId: null,
+    savedFrom: savedIssueKey,
+  };
+
+  await saveRun(run);
+  await addComment(issueKey, `Started from saved topic ${savedIssueKey}. Skipping Scout and Triage — entering at Research.`, { asApp: true });
+  await setStageLabel(issueKey, "RESEARCHING", { asApp: true });
+  await addComment(savedIssueKey, `News cycle ${issueKey} started from this saved topic.`, { asApp: true }).catch(() => {});
+  await enqueue(issueKey, "RESEARCH");
+  return { issueKey };
 }
 
 // ---------------------------------------------------------------------------

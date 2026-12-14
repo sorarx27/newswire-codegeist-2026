@@ -35,6 +35,16 @@ export async function appendMemoryEntry(entry) {
   return next;
 }
 
+// Full candidate payload for a saved-for-later ticket, so the topic can be
+// re-run later without re-scraping the Jira description.
+export async function saveSavedCandidate(savedIssueKey, data) {
+  await kvs.set(`saved:${savedIssueKey}`, data);
+}
+
+export async function getSavedCandidate(savedIssueKey) {
+  return (await kvs.get(`saved:${savedIssueKey}`)) || null;
+}
+
 export async function getMemoryEntries() {
   const { MEMORY_INDEX_KEY } = await import("./constants");
   return (await kvs.get(MEMORY_INDEX_KEY)) || [];

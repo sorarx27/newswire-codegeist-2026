@@ -3,7 +3,7 @@ import { getConfig, saveConfig } from "./lib/config";
 import { listProjects, searchSavedStories } from "./lib/jira";
 import { listSpaces, resolveSpaceId } from "./lib/confluence";
 import { seedDemo } from "./seed";
-import { startRun, selectCandidate, approveQa, saveForLater } from "./pipeline";
+import { startRun, selectCandidate, approveQa, saveForLater, getSavedTopic, runSavedTopic } from "./pipeline";
 import { listRuns, getRun, getMemoryEntries } from "./lib/state";
 
 const appResolver = new Resolver();
@@ -116,6 +116,14 @@ appResolver.define("selectCandidate", async ({ payload }) => {
 
 appResolver.define("saveCandidateForLater", async ({ payload }) => {
   return saveForLater({ issueKey: payload.issueKey, candidateId: payload.candidateId });
+});
+
+appResolver.define("getSavedStory", async ({ payload }) => {
+  return getSavedTopic(payload.savedIssueKey);
+});
+
+appResolver.define("runSavedTopic", async ({ payload }) => {
+  return runSavedTopic({ savedIssueKey: payload.savedIssueKey });
 });
 
 appResolver.define("approveQa", async ({ payload }) => {
