@@ -1043,13 +1043,26 @@ function App() {
           ) : null}
           {isRunning ? <ProgressBar isIndeterminate ariaLabel={`NewsWire is working: ${run.stage}`} /> : null}
 
+          {run.stage === "FAILED" ? (
+            <SectionMessage appearance="error" title="News cycle failed">
+              {run.error || "Something went wrong during this cycle. Check the app logs for details."}
+            </SectionMessage>
+          ) : null}
+
+          {run.selectedCandidateId && run.stage !== "AWAITING_SELECTION" && !run.package ? (
+            <Inline space="space.100" alignBlock="center">
+              <Lozenge appearance="discovery">Selected</Lozenge>
+              <Text>{run.candidates?.find((c) => c.id === run.selectedCandidateId)?.title || ""}</Text>
+            </Inline>
+          ) : null}
+
           {run.stage === "AWAITING_SELECTION" && visibleCandidates.length === 0 ? (
             <SectionMessage appearance="information" title="All candidates saved for later">
               Every story from this cycle is parked on the board. Press Run news cycle to start a fresh slate.
             </SectionMessage>
           ) : null}
 
-          {visibleCandidates.length ? (
+          {run.stage === "AWAITING_SELECTION" && visibleCandidates.length ? (
             <Inline space="space.200" shouldWrap>
               {visibleCandidates.map((candidate) => {
                 const score = run.triage?.scores?.find((item) => item.candidateId === candidate.id);
@@ -1141,7 +1154,7 @@ function App() {
             </Inline>
           ) : null}
 
-          {lastQa ? (
+          {!run.package && lastQa ? (
             <Stack space="space.100">
               <Heading as="h3" size="small">
                 QA verification matrix (attempt {lastQa.attempt})
