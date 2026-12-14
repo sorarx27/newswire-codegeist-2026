@@ -8,6 +8,7 @@ import ForgeReconciler, {
   CodeBlock,
   Heading,
   Inline,
+  Link,
   LoadingButton,
   Lozenge,
   ProgressBar,
@@ -116,6 +117,7 @@ function App() {
   const [form, setForm] = useState(null);
   const [view, setView] = useState(null);
   const [sessionIssueKey, setSessionIssueKey] = useState(null);
+  const [expandedId, setExpandedId] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -503,15 +505,37 @@ function App() {
                         {isRecommended ? <Lozenge appearance="success">QA pick</Lozenge> : null}
                         {isSelected ? <Lozenge appearance="discovery">Selected</Lozenge> : null}
                       </Inline>
-                      <Text>{candidate.summary}</Text>
-                      <Text>{candidate.sourceUrl}</Text>
-                      {score ? <Text>{score.rationale}</Text> : null}
-                      {run.stage === "AWAITING_SELECTION" ? (
+                      {expandedId === candidate.id ? (
+                        <Stack space="space.100">
+                          <Text>{candidate.summary}</Text>
+                          <Inline space="space.050" alignBlock="center">
+                            <Text>Source:</Text>
+                            <Link href={candidate.sourceUrl} openNewTab>
+                              {candidate.sourceName || "Source"}
+                            </Link>
+                          </Inline>
+                          {score ? <Text>{score.rationale}</Text> : null}
+                          {run.stage === "AWAITING_SELECTION" ? (
+                            <Button
+                              appearance={isRecommended ? "primary" : "default"}
+                              onClick={() => call("selectCandidate", { issueKey: run.issueKey, candidateId: candidate.id })}
+                            >
+                              Select this story
+                            </Button>
+                          ) : null}
+                        </Stack>
+                      ) : (
                         <Button
-                          appearance={isRecommended ? "primary" : "default"}
-                          onClick={() => call("selectCandidate", { issueKey: run.issueKey, candidateId: candidate.id })}
+                          appearance="subtle"
+                          iconBefore="chevron-down"
+                          onClick={() => setExpandedId(candidate.id)}
                         >
-                          Select this story
+                          Details
+                        </Button>
+                      )}
+                      {expandedId === candidate.id ? (
+                        <Button appearance="subtle" onClick={() => setExpandedId(null)}>
+                          Hide details
                         </Button>
                       ) : null}
                     </Stack>
@@ -604,11 +628,13 @@ function App() {
             <Text>Nothing remembered yet.</Text>
           ) : (
             memory.slice(0, 10).map((entry, index) => (
-              <Inline key={`${entry.title}-${index}`} space="space.100" alignBlock="center">
-                <Lozenge appearance={entry.decision === "APPROVED" ? "success" : "removed"}>{entry.decision}</Lozenge>
-                <Text>{entry.title}</Text>
+              <Stack key={`${entry.title}-${index}`} space="space.025">
+                <Inline space="space.100" alignBlock="start">
+                  <Lozenge appearance={entry.decision === "APPROVED" ? "success" : "removed"}>{entry.decision}</Lozenge>
+                  <Text>{entry.title}</Text>
+                </Inline>
                 <Text>{entry.reason}</Text>
-              </Inline>
+              </Stack>
             ))
           )}
         </Stack>
