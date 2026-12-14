@@ -142,6 +142,7 @@ permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    - manage:jira-configuration
     - read:space:confluence
     - write:space:confluence
     - read:page:confluence

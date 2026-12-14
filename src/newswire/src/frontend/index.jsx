@@ -158,6 +158,7 @@ function configToForm(config) {
     gateSelection: config.gates?.storySelection === "HUMAN",
     gateQa: config.gates?.qaFactCheck === "HUMAN",
     scheduleEnabled: config.schedule?.enabled === true,
+    createProject: true,
   };
 }
 
@@ -405,20 +406,35 @@ function App() {
               />
             </Inline>
             {!data.config.seeded ? (
-              <LoadingButton
-                appearance="primary"
-                isLoading={busy === "seed"}
-                isDisabled={!form.projectKey}
-                onClick={async () => {
-                  const result = await call("seed", { projectKey: form.projectKey, spaceKey: form.spaceKey });
-                  if (result) {
-                    setNotice(`Demo newsroom seeded. Editorial ticket: ${result.issueKey}`);
-                    await refresh(true);
-                  }
-                }}
-              >
-                Seed demo newsroom
-              </LoadingButton>
+              <Stack space="space.100">
+                <Inline space="space.100" alignBlock="center">
+                  <Toggle
+                    isChecked={form.createProject}
+                    onChange={(event) => setForm({ ...form, createProject: event.target.checked })}
+                  />
+                  <Text>Create a dedicated NewsWire project (simple To Do → In Progress → Done workflow)</Text>
+                </Inline>
+                <LoadingButton
+                  appearance="primary"
+                  isLoading={busy === "seed"}
+                  isDisabled={!form.projectKey && !form.createProject}
+                  onClick={async () => {
+                    const result = await call("seed", {
+                      projectKey: form.projectKey,
+                      spaceKey: form.spaceKey,
+                      createProject: form.createProject,
+                    });
+                    if (result) {
+                      setNotice(
+                        `Demo newsroom seeded in project ${result.projectKey || form.projectKey}. Editorial ticket: ${result.issueKey}`
+                      );
+                      await refresh(true);
+                    }
+                  }}
+                >
+                  Seed demo newsroom
+                </LoadingButton>
+              </Stack>
             ) : (
               <Inline space="space.100" alignBlock="center">
                 <Badge>Seeded</Badge>

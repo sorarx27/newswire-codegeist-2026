@@ -117,6 +117,7 @@ appResolver.define("seed", async ({ payload, context }) => {
     projectKey: payload.projectKey,
     spaceKey: payload.spaceKey,
     accountId: context.accountId,
+    createDedicatedProject: Boolean(payload.createProject),
   });
 });
 

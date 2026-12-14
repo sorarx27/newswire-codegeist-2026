@@ -1,7 +1,7 @@
 import { kvs } from "@forge/kvs";
 import { ensureSpace, upsertPage } from "./lib/confluence";
 import { saveConfig } from "./lib/config";
-import { createEditorialIssue } from "./lib/jira";
+import { createEditorialIssue, createProject, getProject } from "./lib/jira";
 import { MEMORY_INDEX_KEY } from "./lib/constants";
 
 const STYLE_GUIDE = `<h1>House Style Guide</h1>
@@ -40,11 +40,32 @@ const PAST_ARTICLES = [
   },
 ];
 
-export async function seedDemo({ projectKey, spaceKey, accountId, asApp = false }) {
-  if (!projectKey) throw new Error("Choose a Jira project before seeding.");
+export async function seedDemo({ projectKey, spaceKey, accountId, asApp = false, createDedicatedProject = false }) {
+  if (!projectKey && !createDedicatedProject) throw new Error("Choose a Jira project before seeding.");
   const space = spaceKey || "NEWSWIRE";
 
   const spaceInfo = await ensureSpace({ key: space, name: "NewsWire Demo Newsroom", asApp });
+
+  // Prefer a dedicated NewsWire project (simple default workflow) over a
+  // borrowed demo project with a multi-stage custom workflow. Reuses the
+  // project if a previous seed already created it.
+  let projectKeyUsed = projectKey;
+  if (createDedicatedProject && !asApp) {
+    for (const candidateKey of ["NW", "NWIRE", "NEWSWIRE"]) {
+      const existing = await getProject(candidateKey).catch(() => null);
+      if (existing) {
+        projectKeyUsed = candidateKey;
+        break;
+      }
+      try {
+        await createProject({ key: candidateKey, name: "NewsWire", leadAccountId: accountId });
+        projectKeyUsed = candidateKey;
+        break;
+      } catch (error) {
+        console.log(`createProject ${candidateKey} failed: ${String(error).slice(0, 200)}`);
+      }
+    }
+  }
 
   const parent = await upsertPage({
     spaceId: spaceInfo.id,
@@ -87,7 +108,7 @@ export async function seedDemo({ projectKey, spaceKey, accountId, asApp = false 
     {
       seeded: true,
       setupComplete: false,
-      jiraProjectKey: projectKey,
+      jiraProjectKey: projectKeyUsed,
       confluenceSpaceKey: space,
       confluenceSpaceId: spaceInfo.id,
       newsroomParentPageId: parent.id,
@@ -111,7 +132,7 @@ export async function seedDemo({ projectKey, spaceKey, accountId, asApp = false 
   );
 
   const issueKey = await createEditorialIssue({
-    projectKey,
+    projectKey: projectKeyUsed,
     summary: "NewsWire demo: run the editorial cycle",
     description:
       "Open the NewsWire console and press Run. This ticket receives the agent audit trail, QA matrix and publication package.",
@@ -121,6 +142,7 @@ export async function seedDemo({ projectKey, spaceKey, accountId, asApp = false 
   return {
     config,
     issueKey,
+    projectKey: projectKeyUsed,
     space,
     pages: { parent: parent.id, style: style.id, memory: memory.id, articles: articlePages.map((page) => page.id) },
   };

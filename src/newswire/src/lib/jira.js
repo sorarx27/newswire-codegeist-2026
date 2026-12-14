@@ -55,6 +55,40 @@ export async function addComment(issueKey, body, { asApp = false } = {}) {
   return response.json();
 }
 
+export async function getProject(projectKey, { asApp = false } = {}) {
+  const response = await client(asApp).requestJira(route`/rest/api/3/project/${projectKey}`);
+  if (!response.ok) return null;
+  return response.json();
+}
+
+// Creates a dedicated project with Jira's simple default workflow
+// (To Do → In Progress → Done) instead of borrowing a seeded demo project
+// whose custom workflow forces five transitions to publish.
+export async function createProject({ key, name, leadAccountId, asApp = false }) {
+  const response = await client(asApp).requestJira(route`/rest/api/3/project`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      key,
+      name,
+      projectTypeKey: "software",
+      leadAccountId,
+      description: "NewsWire editorial desk — story tickets, drafts, and saved topics.",
+    }),
+  });
+  if (!response.ok) throw new Error(`Could not create project ${key}: ${response.status} ${await response.text()}`);
+  return response.json();
+}
+
+export async function assignIssue(issueKey, accountId, { asApp = true } = {}) {
+  const response = await client(asApp).requestJira(route`/rest/api/2/issue/${issueKey}`, {
+    method: "PUT",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ fields: { assignee: { accountId } } }),
+  });
+  return response.ok;
+}
+
 // Saved-for-later stories live as labelled To Do tickets in the editorial project.
 // Jira Cloud retired GET /rest/api/2/search and /rest/api/3/search (410);
 // the supported endpoint is POST /rest/api/3/search/jql.

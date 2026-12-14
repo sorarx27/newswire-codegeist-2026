@@ -8,7 +8,7 @@ import { scoutPrompt, triagePrompt, researchPrompt, writerPrompt } from "./lib/p
 import { deterministicMatrix, semanticMatrix, verdictFor, critiqueFor } from "./lib/qa";
 import { getMemoryDigest } from "./lib/memory";
 import { createPage, getPage, upsertPage, appendToPage, resolveSpaceId } from "./lib/confluence";
-import { addComment, setStageLabel, createEditorialIssue, getIssueText, transitionIssue } from "./lib/jira";
+import { addComment, setStageLabel, createEditorialIssue, getIssueText, transitionIssue, assignIssue } from "./lib/jira";
 import { buildPackage } from "./lib/package";
 import { escapeHtml, markdownToStorage, jaccard, truncate } from "./lib/text";
 import { getConfig, saveConfig } from "./lib/config";
@@ -54,7 +54,9 @@ export async function startRun({ projectKey, accountId, asApp = false, assigneeA
     summary: `NewsWire editorial run ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
     description: "Automated editorial cycle. Watch this ticket for the agent audit trail.",
     asApp,
-    assigneeAccountId: assignee,
+    // Deliberately unassigned during the cycle; assignment happens at
+    // READY_TO_PUBLISH (see write()) so the ticket lands in the assignee's
+    // Assigned-to-me only when there is something to publish.
   });
 
   const run = {
@@ -240,7 +242,7 @@ export async function runSavedTopic({ savedIssueKey, assigneeAccountId = "", acc
     summary: `NewsWire editorial run (saved topic ${savedIssueKey})`,
     description: `Started from saved-for-later ticket ${savedIssueKey}: ${candidate.title}`,
     asApp: true,
-    assigneeAccountId: assignee,
+    // Unassigned until READY_TO_PUBLISH, same as a standard cycle.
   });
 
   const run = {
@@ -500,6 +502,12 @@ async function write(run) {
     negativeKeywords: [],
   };
   await appendMemoryEntry(entry);
+
+  // Assignment happens now — at READY_TO_PUBLISH — so the ticket appears in
+  // the chosen editor's Assigned-to-me only when there is an article to publish.
+  if (run.assigneeAccountId) {
+    await assignIssue(run.issueKey, run.assigneeAccountId, { asApp: true });
+  }
 
   // A cycle started from a saved topic closes that backlog ticket once the
   // draft exists, so it leaves To Do / the Saved For Later tab.
