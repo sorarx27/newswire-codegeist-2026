@@ -115,11 +115,16 @@ function App() {
   const [memory, setMemory] = useState([]);
   const [form, setForm] = useState(null);
   const [view, setView] = useState(null);
+  const [sessionIssueKey, setSessionIssueKey] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const run = data?.activeRun || null;
+  // The desk only shows a cycle started in this session (or one still in
+  // flight when the page loaded). A previous completed batch stays hidden
+  // until the user presses Run news cycle again.
+  const activeRun = data?.activeRun || null;
+  const run = activeRun && sessionIssueKey === activeRun.issueKey ? activeRun : null;
   const isRunning = Boolean(run && RUNNING.includes(run.stage));
   const showRunButton = !run || ["READY_TO_PUBLISH", "FAILED"].includes(run.stage);
 
@@ -137,6 +142,11 @@ function App() {
       try {
         const next = await refresh(true);
         setView(initialView(next.config));
+        // Adopt a cycle that is still in flight; completed batches stay hidden.
+        const active = next.activeRun;
+        if (active && (RUNNING.includes(active.stage) || String(active.stage || "").startsWith("AWAITING"))) {
+          setSessionIssueKey(active.issueKey);
+        }
         const [projectList, spaceList] = await Promise.all([invoke("listProjects"), invoke("listSpaces")]);
         setProjects(Array.isArray(projectList) ? projectList : projectList.items || []);
         setSpaces(Array.isArray(spaceList) ? spaceList : spaceList.items || []);
@@ -425,7 +435,10 @@ function App() {
             isDisabled={!data.config.jiraProjectKey}
             onClick={async () => {
               const started = await call("startRun", { projectKey: data.config.jiraProjectKey });
-              if (started) setNotice(`Cycle started on ${started.issueKey}.`);
+              if (started) {
+                setSessionIssueKey(started.issueKey);
+                setNotice(`Cycle started on ${started.issueKey}.`);
+              }
             }}
           >
             Run news cycle
