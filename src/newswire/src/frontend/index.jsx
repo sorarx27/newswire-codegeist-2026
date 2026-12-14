@@ -98,6 +98,46 @@ function initialView(config) {
   return isConfigured(config) ? "hub" : "connect";
 }
 
+// Plain-text version of the article for pasting anywhere (editors, CMSs, email).
+function stripMarkdown(markdown) {
+  return String(markdown || "")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1 ($2)")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^[-*]\s+/gm, "- ");
+}
+
+// Minimal readable rendering of the article body inside the draft viewer.
+function MarkdownParagraphs({ markdown }) {
+  const blocks = String(markdown || "").split(/\n{2,}/);
+  return (
+    <Stack space="space.100">
+      {blocks.map((block, index) => {
+        const trimmed = block.trim();
+        if (!trimmed) return null;
+        const heading = trimmed.match(/^#{1,4}\s+(.*)$/);
+        if (heading) {
+          return (
+            <Heading key={index} as="h4" size="small">
+              {heading[1]}
+            </Heading>
+          );
+        }
+        const clean = trimmed
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+          .replace(/^[-*]\s+/gm, "• ")
+          .replace(/\*\*([^*]+)\*\*/g, "$1")
+          .replace(/\*([^*]+)\*/g, "$1")
+          .replace(/`([^`]+)`/g, "$1")
+          .replace(/\n/g, " ");
+        return <Text key={index}>{clean}</Text>;
+      })}
+    </Stack>
+  );
+}
+
 function configToForm(config) {
   return {
     projectKey: config.jiraProjectKey || "",
@@ -123,6 +163,7 @@ function App() {
   const [sessionIssueKey, setSessionIssueKey] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [tabIndex, setTabIndex] = useState(0);
+  const [draftDetail, setDraftDetail] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -210,12 +251,41 @@ function App() {
     );
   }
 
-  async function copyPackage() {
+  async function copyText(text, label) {
     try {
-      await navigator.clipboard.writeText(run.package.html);
-      setNotice("HTML copied. Paste it into WordPress.");
+      await navigator.clipboard.writeText(text);
+      setNotice(`${label} copied to clipboard.`);
+      return;
     } catch {
-      setError("Clipboard blocked. Select the HTML block and copy it manually.");
+      // Fall through to the legacy path below.
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      if (!copied) throw new Error("copy command refused");
+      setNotice(`${label} copied to clipboard.`);
+    } catch {
+      setError("Clipboard blocked by the browser. Select the article text above and copy it manually.");
+    }
+  }
+
+  async function openDraft(issueKey) {
+    setBusy("getDraft");
+    setError("");
+    try {
+      const detail = await invoke("getRun", { issueKey });
+      setDraftDetail(detail);
+    } catch (err) {
+      setError(String(err?.message || err));
+    } finally {
+      setBusy("");
     }
   }
 
@@ -470,6 +540,15 @@ function App() {
                 <Lozenge appearance={stageAppearance(latestDraft.stage)}>{latestDraft.stage}</Lozenge>
                 <Text>Confluence page {latestDraft.finalPageId}</Text>
                 <Text>Updated {latestDraft.updatedAt}</Text>
+                <Button
+                  appearance="subtle"
+                  onClick={() => {
+                    setTabIndex(2);
+                    openDraft(latestDraft.issueKey);
+                  }}
+                >
+                  View draft
+                </Button>
               </Inline>
             </>
           ) : (
@@ -519,7 +598,57 @@ function App() {
     </Stack>
   );
 
-  const draftsContent = (
+  const draftsContent = draftDetail ? (
+    <Stack space="space.200">
+      <Inline space="space.100" alignBlock="center">
+        <Button appearance="subtle" iconBefore="arrow-left" onClick={() => setDraftDetail(null)}>
+          Back to drafts
+        </Button>
+        <Lozenge>{draftDetail.issueKey}</Lozenge>
+        <Lozenge appearance={stageAppearance(draftDetail.stage)}>{draftDetail.stage}</Lozenge>
+      </Inline>
+
+      {draftDetail.package ? (
+        <Stack space="space.200">
+          <Stack space="space.100">
+            <Heading as="h2" size="large">
+              {draftDetail.package.headline}
+            </Heading>
+            {draftDetail.package.deck ? <Text>{draftDetail.package.deck}</Text> : null}
+            {draftDetail.package.metaDescription ? <Text>{draftDetail.package.metaDescription}</Text> : null}
+            {draftDetail.package.tags?.length ? (
+              <Inline space="space.050" alignBlock="center">
+                {draftDetail.package.tags.map((tag) => (
+                  <Lozenge key={tag} appearance="information">
+                    {tag}
+                  </Lozenge>
+                ))}
+              </Inline>
+            ) : null}
+          </Stack>
+
+          <Box backgroundColor="elevation.surface.sunken" padding="space.300">
+            <MarkdownParagraphs markdown={draftDetail.package.markdown} />
+          </Box>
+
+          <Inline space="space.100">
+            <Button appearance="primary" onClick={() => copyText(draftDetail.package.html, "HTML")}>
+              Copy HTML
+            </Button>
+            <Button onClick={() => copyText(stripMarkdown(draftDetail.package.markdown), "Text")}>Copy Text</Button>
+            <Button onClick={() => copyText(draftDetail.package.markdown, "Markdown")}>Copy Markdown</Button>
+          </Inline>
+
+          <Text>
+            Confluence draft page {draftDetail.finalPageId}
+            {draftDetail.briefPageId ? ` · Brief page ${draftDetail.briefPageId}` : ""}
+          </Text>
+        </Stack>
+      ) : (
+        <Text>This cycle has not produced a publication package yet.</Text>
+      )}
+    </Stack>
+  ) : (
     <Stack space="space.200">
       {draftsList.length === 0 ? (
         <SectionMessage appearance="information" title="No drafts yet">
@@ -540,6 +669,16 @@ function App() {
                 Confluence draft page {draft.finalPageId}
                 {draft.briefPageId ? ` · Brief page ${draft.briefPageId}` : ""} · Updated {draft.updatedAt}
               </Text>
+              <Inline space="space.100">
+                <LoadingButton
+                  appearance="primary"
+                  isLoading={busy === "getDraft"}
+                  iconBefore="document"
+                  onClick={() => openDraft(draft.issueKey)}
+                >
+                  View draft
+                </LoadingButton>
+              </Inline>
             </Stack>
           </Box>
         ))
@@ -841,9 +980,13 @@ function App() {
                 </Heading>
                 <Text>{run.package.metaDescription}</Text>
                 <CodeBlock text={run.package.html} language="html" />
-                <Button appearance="primary" onClick={copyPackage}>
-                  Copy HTML for WordPress
-                </Button>
+                <Inline space="space.100">
+                  <Button appearance="primary" onClick={() => copyText(run.package.html, "HTML")}>
+                    Copy HTML
+                  </Button>
+                  <Button onClick={() => copyText(stripMarkdown(run.package.markdown), "Text")}>Copy Text</Button>
+                  <Button onClick={() => copyText(run.package.markdown, "Markdown")}>Copy Markdown</Button>
+                </Inline>
               </Stack>
             </Box>
           ) : null}
