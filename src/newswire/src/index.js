@@ -50,17 +50,29 @@ appResolver.define("getState", async () => {
 
   return {
     config,
-    runs: runs.map((run) => ({
-      issueKey: run.issueKey,
-      stage: run.stage,
-      jiraStatus: statusByKey[run.issueKey]?.name || "",
-      jiraCategory: statusByKey[run.issueKey]?.category || "",
-      updatedAt: run.updatedAt,
-      candidates: run.candidates?.length || 0,
-      headline: run.package?.headline || run.candidates?.find((c) => c.id === run.selectedCandidateId)?.title || "",
-      finalPageId: run.finalPageId || null,
-      briefPageId: run.briefPageId || null,
-    })),
+    runs: runs.map((run) => {
+      const qaRows = (run.qaHistory || []).flatMap((attempt) => attempt.rows || []);
+      const coverageValues = (run.candidates || [])
+        .map((c) => c.coverageCount)
+        .filter((value) => typeof value === "number");
+      return {
+        issueKey: run.issueKey,
+        stage: run.stage,
+        jiraStatus: statusByKey[run.issueKey]?.name || "",
+        jiraCategory: statusByKey[run.issueKey]?.category || "",
+        updatedAt: run.updatedAt,
+        candidates: run.candidates?.length || 0,
+        headline: run.package?.headline || run.candidates?.find((c) => c.id === run.selectedCandidateId)?.title || "",
+        finalPageId: run.finalPageId || null,
+        briefPageId: run.briefPageId || null,
+        qaChecks: qaRows.length,
+        qaPasses: qaRows.filter((row) => row.status === "PASS").length,
+        qaVerdict: run.qaHistory?.[run.qaHistory.length - 1]?.verdict || "",
+        avgCoverage: coverageValues.length
+          ? coverageValues.reduce((sum, value) => sum + value, 0) / coverageValues.length
+          : null,
+      };
+    }),
     savedStories,
     activeRun,
   };

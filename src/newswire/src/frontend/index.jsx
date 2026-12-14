@@ -342,16 +342,18 @@ function App() {
   }
 
   const header = (
-    <Box backgroundColor="color.background.discovery.subtlest" padding="space.300">
+    <Box backgroundColor={{ light: "#14213D", dark: "#0B1526" }} padding="space.300">
       <Stack space="space.200">
         <Inline space="space.100" alignBlock="center">
-          <Heading as="h1" size="xlarge">
+          <Heading as="h1" size="xlarge" color="color.text.inverse">
             NewsWire
           </Heading>
-          <Lozenge appearance="new">Codegeist 2026</Lozenge>
+          <Lozenge appearance="accent-red">Codegeist 2026</Lozenge>
         </Inline>
-        <Text>The editorial desk that remembers.</Text>
-        <Text>
+        <Text color="color.text.inverse" weight="semibold">
+          The editorial desk that remembers.
+        </Text>
+        <Text color="color.text.inverse">
           Scout finds the stories, the QA Editor triages and verifies them claim by claim, Research cites its
           sources, and the Writer publishes in your house voice — Confluence is the memory, Jira is the audit trail.
         </Text>
@@ -556,6 +558,23 @@ function App() {
     </Box>
   );
 
+  const qaTotals = runsList.reduce(
+    (acc, entry) => ({ checks: acc.checks + (entry.qaChecks || 0), passes: acc.passes + (entry.qaPasses || 0) }),
+    { checks: 0, passes: 0 }
+  );
+  const qaPassRate = qaTotals.checks ? qaTotals.passes / qaTotals.checks : null;
+  const coverageValues = runsList.map((entry) => entry.avgCoverage).filter((value) => typeof value === "number");
+  const avgCoverage = coverageValues.length
+    ? coverageValues.reduce((sum, value) => sum + value, 0) / coverageValues.length
+    : null;
+  const funnelSteps = [
+    { label: "Cycles started", value: runsList.length },
+    { label: "Stories triaged", value: runsList.filter((entry) => entry.candidates > 0).length },
+    { label: "Drafts produced", value: draftsList.length },
+    { label: "Ready to publish", value: draftsList.filter((entry) => entry.jiraCategory !== "done").length },
+    { label: "Completed in Jira", value: runsList.filter((entry) => entry.jiraCategory === "done").length },
+  ];
+
   const dashboardContent = (
     <Stack space="space.200">
       <Inline space="space.200">
@@ -564,6 +583,51 @@ function App() {
         {statTile("Saved for later", savedList.length)}
         {statTile("Memory decisions", memory.length)}
       </Inline>
+
+      <Box backgroundColor="elevation.surface.sunken" padding="space.200">
+        <Stack space="space.100">
+          <Heading as="h3" size="small">
+            Pipeline funnel
+          </Heading>
+          {funnelSteps.map((step) => (
+            <Stack key={step.label} space="space.025">
+              <Inline space="space.100" alignBlock="center">
+                <Text>{step.label}</Text>
+                <Lozenge appearance="information">{step.value}</Lozenge>
+              </Inline>
+              <ProgressBar
+                value={runsList.length ? step.value / runsList.length : 0}
+                ariaLabel={`${step.label}: ${step.value} of ${runsList.length} cycles`}
+              />
+            </Stack>
+          ))}
+          {avgCoverage !== null ? (
+            <Text>Average related coverage per candidate: {avgCoverage.toFixed(1)} articles (momentum signal)</Text>
+          ) : null}
+        </Stack>
+      </Box>
+
+      <Box backgroundColor="elevation.surface.sunken" padding="space.200">
+        <Stack space="space.100">
+          <Heading as="h3" size="small">
+            QA verification quality
+          </Heading>
+          {qaPassRate !== null ? (
+            <>
+              <Heading as="h4" size="medium">
+                {Math.round(qaPassRate * 100)}% of checked claims passed
+              </Heading>
+              <ProgressBar appearance="success" value={qaPassRate} ariaLabel={`${qaTotals.passes} of ${qaTotals.checks} claims passed verification`} />
+              <Text>
+                {qaTotals.passes} of {qaTotals.checks} claims verified across all cycles. Every failure was either
+                auto-revised once or escalated to a human editor.
+              </Text>
+            </>
+          ) : (
+            <Text>No QA checks recorded yet. Run a news cycle to see verification quality here.</Text>
+          )}
+        </Stack>
+      </Box>
 
       <Box backgroundColor="color.background.success.subtlest" padding="space.200">
         <Stack space="space.100">
