@@ -156,6 +156,10 @@ export async function saveForLater({ issueKey, candidateId }) {
     savedAt: new Date().toISOString(),
   });
 
+  // The parked story leaves the live cycle immediately.
+  run.savedCandidateIds = [...(run.savedCandidateIds || []), candidateId];
+  await saveRun(run);
+
   const entry = {
     date: new Date().toISOString().slice(0, 10),
     title: candidate.title,
@@ -317,11 +321,42 @@ async function scout(run) {
 
   const result = await askJson(scoutPrompt({ config: run.config, memoryDigest, items }));
   const memory = await getMemoryEntries();
+  // Hard dedupe only against published stories. Rejected/saved decisions are
+  // guidance for the Scout prompt digest, not automatic vetoes — vetoing on
+  // every memory entry starves later cycles down to a single card.
+  const published = memory.filter((entry) => entry.decision === "APPROVED");
+  const maxCandidates = run.config.maxCandidates || 3;
 
-  const candidates = (result.candidates || [])
-    .filter((candidate) => !memory.some((entry) => jaccard(candidate.title, entry.title) > 0.72))
-    .slice(0, run.config.maxCandidates || 3)
+  let candidates = (result.candidates || [])
+    .filter((candidate) => !published.some((entry) => jaccard(candidate.title, entry.title) > 0.72))
+    .slice(0, maxCandidates)
     .map((candidate, index) => ({ ...candidate, id: candidate.id || `c${index + 1}` }));
+
+  // Deterministic top-up: if dedupe (or the model) left fewer than a full
+  // slate, fill from the raw feed so every cycle deals the full set.
+  if (candidates.length < maxCandidates) {
+    const usedUrls = new Set(candidates.map((candidate) => candidate.sourceUrl));
+    const usedTitles = candidates.map((candidate) => candidate.title);
+    for (const item of items) {
+      if (candidates.length >= maxCandidates) break;
+      if (usedUrls.has(item.link)) continue;
+      if (usedTitles.some((title) => jaccard(item.title, title) > 0.72)) continue;
+      if (published.some((entry) => jaccard(item.title, entry.title) > 0.72)) continue;
+      candidates.push({
+        id: `c${candidates.length + 1}`,
+        title: item.title,
+        summary: item.description || item.title,
+        sourceUrl: item.link,
+        sourceName: item.sourceName || "",
+        publishedAt: item.pubDate || "",
+        angle: "Top-up from today's feed (matches niche keywords)",
+        whyFit: "Added to complete the candidate slate",
+      });
+      usedUrls.add(item.link);
+      usedTitles.push(item.title);
+    }
+    candidates = candidates.map((candidate, index) => ({ ...candidate, id: `c${index + 1}` }));
+  }
 
   if (!candidates.length) throw new Error("Every candidate was too similar to a past story. Add a new topic.");
 

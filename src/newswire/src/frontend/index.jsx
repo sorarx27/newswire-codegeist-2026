@@ -185,7 +185,14 @@ function App() {
   const activeRun = data?.activeRun || null;
   const run = activeRun && sessionIssueKey === activeRun.issueKey ? activeRun : null;
   const isRunning = Boolean(run && RUNNING.includes(run.stage));
-  const showRunButton = !run || ["READY_TO_PUBLISH", "FAILED"].includes(run.stage);
+  // Candidates parked via Save for later leave the live cycle immediately.
+  const visibleCandidates = (run?.candidates || []).filter(
+    (candidate) => !(run.savedCandidateIds || []).includes(candidate.id)
+  );
+  const showRunButton =
+    !run ||
+    ["READY_TO_PUBLISH", "COMPLETE", "FAILED"].includes(run.stage) ||
+    (run.stage === "AWAITING_SELECTION" && visibleCandidates.length === 0);
 
   async function refresh(resetForm = false) {
     const next = await invoke("getState");
@@ -1036,9 +1043,15 @@ function App() {
           ) : null}
           {isRunning ? <ProgressBar isIndeterminate ariaLabel={`NewsWire is working: ${run.stage}`} /> : null}
 
-          {run.candidates?.length ? (
+          {run.stage === "AWAITING_SELECTION" && visibleCandidates.length === 0 ? (
+            <SectionMessage appearance="information" title="All candidates saved for later">
+              Every story from this cycle is parked on the board. Press Run news cycle to start a fresh slate.
+            </SectionMessage>
+          ) : null}
+
+          {visibleCandidates.length ? (
             <Inline space="space.200" shouldWrap>
-              {run.candidates.map((candidate) => {
+              {visibleCandidates.map((candidate) => {
                 const score = run.triage?.scores?.find((item) => item.candidateId === candidate.id);
                 const isRecommended = run.recommendedId === candidate.id;
                 const isSelected = run.selectedCandidateId === candidate.id;
