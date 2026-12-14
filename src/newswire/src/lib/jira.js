@@ -54,6 +54,35 @@ export async function addComment(issueKey, body, { asApp = false } = {}) {
   return response.json();
 }
 
+// Saved-for-later stories live as labelled To Do tickets in the editorial project.
+// Jira Cloud retired GET /rest/api/2/search and /rest/api/3/search (410);
+// the supported endpoint is POST /rest/api/3/search/jql.
+export async function searchSavedStories(projectKey) {
+  if (!projectKey) return [];
+  const jql = `project = ${projectKey} AND labels = "newswire-saved-for-later" ORDER BY created DESC`;
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jql,
+      fields: ["summary", "status", "created", "labels"],
+      maxResults: 50,
+    }),
+  });
+  if (!response.ok) {
+    console.log(`searchSavedStories failed: ${response.status} ${(await response.text()).slice(0, 300)}`);
+    return [];
+  }
+  const data = await response.json();
+  return (data.issues || []).map((issue) => ({
+    key: issue.key,
+    summary: issue.fields?.summary || "",
+    status: issue.fields?.status?.name || "",
+    created: issue.fields?.created || "",
+    labels: issue.fields?.labels || [],
+  }));
+}
+
 // Uses labels instead of custom workflow statuses so the app works in any Jira project.
 export async function setStageLabel(issueKey, stage, { asApp = false } = {}) {
   const jira = client(asApp);

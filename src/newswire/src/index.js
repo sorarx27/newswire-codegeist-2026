@@ -1,6 +1,6 @@
 import Resolver from "@forge/resolver";
 import { getConfig, saveConfig } from "./lib/config";
-import { listProjects } from "./lib/jira";
+import { listProjects, searchSavedStories } from "./lib/jira";
 import { listSpaces, resolveSpaceId } from "./lib/confluence";
 import { seedDemo } from "./seed";
 import { startRun, selectCandidate, approveQa, saveForLater } from "./pipeline";
@@ -28,6 +28,14 @@ function parseTopics(text) {
 appResolver.define("getState", async () => {
   const [config, runs] = await Promise.all([getConfig(), listRuns()]);
   const activeRun = runs[0] || null;
+
+  let savedStories = [];
+  try {
+    savedStories = await searchSavedStories(config.jiraProjectKey);
+  } catch {
+    savedStories = [];
+  }
+
   return {
     config,
     runs: runs.map((run) => ({
@@ -35,7 +43,11 @@ appResolver.define("getState", async () => {
       stage: run.stage,
       updatedAt: run.updatedAt,
       candidates: run.candidates?.length || 0,
+      headline: run.package?.headline || run.candidates?.find((c) => c.id === run.selectedCandidateId)?.title || "",
+      finalPageId: run.finalPageId || null,
+      briefPageId: run.briefPageId || null,
     })),
+    savedStories,
     activeRun,
   };
 });

@@ -17,6 +17,10 @@ import ForgeReconciler, {
   Select,
   Spinner,
   Stack,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   Text,
   TextArea,
   Textfield,
@@ -118,6 +122,7 @@ function App() {
   const [view, setView] = useState(null);
   const [sessionIssueKey, setSessionIssueKey] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
+  const [tabIndex, setTabIndex] = useState(0);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -418,6 +423,204 @@ function App() {
   }
 
   // -------------------------------------------------------------------------
+  // Hub tab contents (dashboard / drafts / saved / summary derive from state)
+  // -------------------------------------------------------------------------
+  const runsList = data.runs || [];
+  const savedList = data.savedStories || [];
+  const draftsList = runsList.filter((entry) => entry.finalPageId);
+  const latestDraft = draftsList[0] || null;
+  const memoryCounts = {
+    approved: memory.filter((entry) => entry.decision === "APPROVED").length,
+    rejected: memory.filter((entry) => entry.decision === "REJECTED").length,
+    saved: memory.filter((entry) => entry.decision === "SAVED").length,
+  };
+
+  const statTile = (label, value) => (
+    <Box backgroundColor="elevation.surface.sunken" padding="space.200">
+      <Stack space="space.050">
+        <Heading as="h3" size="xlarge">
+          {String(value)}
+        </Heading>
+        <Text>{label}</Text>
+      </Stack>
+    </Box>
+  );
+
+  const dashboardContent = (
+    <Stack space="space.200">
+      <Inline space="space.200">
+        {statTile("Cycles run", runsList.length)}
+        {statTile("Drafts ready", draftsList.length)}
+        {statTile("Saved for later", savedList.length)}
+        {statTile("Memory decisions", memory.length)}
+      </Inline>
+
+      <Box backgroundColor="color.background.success.subtlest" padding="space.200">
+        <Stack space="space.100">
+          <Heading as="h3" size="small">
+            Latest draft
+          </Heading>
+          {latestDraft ? (
+            <>
+              <Heading as="h4" size="medium">
+                {latestDraft.headline || "Untitled draft"}
+              </Heading>
+              <Inline space="space.100" alignBlock="center">
+                <Lozenge>{latestDraft.issueKey}</Lozenge>
+                <Lozenge appearance={stageAppearance(latestDraft.stage)}>{latestDraft.stage}</Lozenge>
+                <Text>Confluence page {latestDraft.finalPageId}</Text>
+                <Text>Updated {latestDraft.updatedAt}</Text>
+              </Inline>
+            </>
+          ) : (
+            <Text>No drafts yet. Run a news cycle and approve a story to create the first one.</Text>
+          )}
+        </Stack>
+      </Box>
+
+      <Box backgroundColor="elevation.surface.sunken" padding="space.200">
+        <Stack space="space.100">
+          <Heading as="h3" size="small">
+            Latest saved for later
+          </Heading>
+          {savedList.length === 0 ? (
+            <Text>Nothing saved yet. Expand a candidate card and choose Save for later.</Text>
+          ) : (
+            savedList.slice(0, 5).map((story) => (
+              <Inline key={story.key} space="space.100" alignBlock="center">
+                <Lozenge>{story.key}</Lozenge>
+                <Lozenge appearance="moved">{story.status}</Lozenge>
+                <Text>{story.summary}</Text>
+              </Inline>
+            ))
+          )}
+        </Stack>
+      </Box>
+
+      <Box backgroundColor="elevation.surface.sunken" padding="space.200">
+        <Stack space="space.100">
+          <Heading as="h3" size="small">
+            Recent cycles
+          </Heading>
+          {runsList.length === 0 ? (
+            <Text>No cycles yet.</Text>
+          ) : (
+            runsList.slice(0, 5).map((entry) => (
+              <Inline key={entry.issueKey} space="space.100" alignBlock="center">
+                <Text>{entry.issueKey}</Text>
+                <Lozenge appearance={stageAppearance(entry.stage)}>{entry.stage}</Lozenge>
+                <Text>{entry.candidates} candidates</Text>
+                <Text>Updated {entry.updatedAt}</Text>
+              </Inline>
+            ))
+          )}
+        </Stack>
+      </Box>
+    </Stack>
+  );
+
+  const draftsContent = (
+    <Stack space="space.200">
+      {draftsList.length === 0 ? (
+        <SectionMessage appearance="information" title="No drafts yet">
+          Completed cycles produce Confluence drafts, which appear here.
+        </SectionMessage>
+      ) : (
+        draftsList.map((draft) => (
+          <Box key={draft.issueKey} backgroundColor="color.background.success.subtlest" padding="space.200">
+            <Stack space="space.100">
+              <Heading as="h3" size="small">
+                {draft.headline || "Untitled draft"}
+              </Heading>
+              <Inline space="space.100" alignBlock="center">
+                <Lozenge>{draft.issueKey}</Lozenge>
+                <Lozenge appearance={stageAppearance(draft.stage)}>{draft.stage}</Lozenge>
+              </Inline>
+              <Text>
+                Confluence draft page {draft.finalPageId}
+                {draft.briefPageId ? ` · Brief page ${draft.briefPageId}` : ""} · Updated {draft.updatedAt}
+              </Text>
+            </Stack>
+          </Box>
+        ))
+      )}
+    </Stack>
+  );
+
+  const savedContent = (
+    <Stack space="space.200">
+      {savedList.length === 0 ? (
+        <SectionMessage appearance="information" title="Nothing saved for later">
+          Expand a candidate card during a cycle and choose Save for later. Saved stories
+          appear here and in your project&apos;s To Do column with label newswire-saved-for-later.
+        </SectionMessage>
+      ) : (
+        savedList.map((story) => (
+          <Box key={story.key} backgroundColor="elevation.surface.sunken" padding="space.200">
+            <Stack space="space.100">
+              <Heading as="h3" size="small">
+                {story.summary}
+              </Heading>
+              <Inline space="space.100" alignBlock="center">
+                <Lozenge>{story.key}</Lozenge>
+                <Lozenge appearance="moved">{story.status}</Lozenge>
+                <Lozenge appearance="information">newswire-saved-for-later</Lozenge>
+              </Inline>
+              <Text>Saved {story.created}</Text>
+            </Stack>
+          </Box>
+        ))
+      )}
+    </Stack>
+  );
+
+  const totalDecisions = Math.max(1, memoryCounts.approved + memoryCounts.rejected + memoryCounts.saved);
+  const summaryContent = (
+    <Stack space="space.200">
+      <Inline space="space.200">
+        {statTile("Approved", memoryCounts.approved)}
+        {statTile("Rejected", memoryCounts.rejected)}
+        {statTile("Saved for later", memoryCounts.saved)}
+      </Inline>
+      <Stack space="space.100">
+        <Text>Approved share</Text>
+        <ProgressBar
+          appearance="success"
+          value={memoryCounts.approved / totalDecisions}
+          ariaLabel={`${memoryCounts.approved} approved decisions`}
+        />
+        <Text>Rejected share</Text>
+        <ProgressBar value={memoryCounts.rejected / totalDecisions} ariaLabel={`${memoryCounts.rejected} rejected decisions`} />
+        <Text>Saved share</Text>
+        <ProgressBar value={memoryCounts.saved / totalDecisions} ariaLabel={`${memoryCounts.saved} saved decisions`} />
+      </Stack>
+      <Box backgroundColor="elevation.surface.sunken" padding="space.200">
+        <Stack space="space.200">
+          <Heading as="h3" size="small">
+            Decision log
+          </Heading>
+          <Text>Scout reads this before every search. Approved and rejected ideas both count.</Text>
+          {memory.length === 0 ? (
+            <Text>Nothing remembered yet.</Text>
+          ) : (
+            memory.slice(0, 20).map((entry, index) => (
+              <Stack key={`${entry.title}-${index}`} space="space.025">
+                <Inline space="space.100" alignBlock="start">
+                  <Lozenge appearance={entry.decision === "APPROVED" ? "success" : entry.decision === "SAVED" ? "moved" : "removed"}>
+                    {entry.decision}
+                  </Lozenge>
+                  <Text>{entry.title}</Text>
+                </Inline>
+                <Text>{entry.reason}</Text>
+              </Stack>
+            ))
+          )}
+        </Stack>
+      </Box>
+    </Stack>
+  );
+
+  // -------------------------------------------------------------------------
   // Hub: the editorial desk
   // -------------------------------------------------------------------------
   return (
@@ -439,6 +642,7 @@ function App() {
               const started = await call("startRun", { projectKey: data.config.jiraProjectKey });
               if (started) {
                 setSessionIssueKey(started.issueKey);
+                setTabIndex(1);
                 setNotice(`Cycle started on ${started.issueKey}.`);
               }
             }}
@@ -448,6 +652,18 @@ function App() {
         ) : null}
       </Inline>
 
+      <Tabs id="newswire-hub" selected={tabIndex} onChange={(index) => setTabIndex(index)}>
+        <TabList>
+          <Tab>Dashboard</Tab>
+          <Tab>News Cycle</Tab>
+          <Tab>Drafts</Tab>
+          <Tab>Saved For Later</Tab>
+          <Tab>Editorial Summary</Tab>
+        </TabList>
+
+        <TabPanel>{dashboardContent}</TabPanel>
+
+        <TabPanel>
       {!run ? (
         <SectionMessage appearance="information" title="No cycle yet">
           Press Run news cycle at the top. Nothing runs until you ask for it.
@@ -636,28 +852,12 @@ function App() {
           {run.finalPageId ? <Text>Publication draft page: {run.finalPageId}</Text> : null}
         </Stack>
       )}
+        </TabPanel>
 
-      <Box backgroundColor="elevation.surface.sunken" padding="space.300">
-        <Stack space="space.200">
-          <Heading as="h2" size="medium">
-            Editorial memory
-          </Heading>
-          <Text>Scout reads this before every search. Approved and rejected ideas both count.</Text>
-          {memory.length === 0 ? (
-            <Text>Nothing remembered yet.</Text>
-          ) : (
-            memory.slice(0, 10).map((entry, index) => (
-              <Stack key={`${entry.title}-${index}`} space="space.025">
-                <Inline space="space.100" alignBlock="start">
-                  <Lozenge appearance={entry.decision === "APPROVED" ? "success" : "removed"}>{entry.decision}</Lozenge>
-                  <Text>{entry.title}</Text>
-                </Inline>
-                <Text>{entry.reason}</Text>
-              </Stack>
-            ))
-          )}
-        </Stack>
-      </Box>
+        <TabPanel>{draftsContent}</TabPanel>
+        <TabPanel>{savedContent}</TabPanel>
+        <TabPanel>{summaryContent}</TabPanel>
+      </Tabs>
     </Stack>
   );
 }
