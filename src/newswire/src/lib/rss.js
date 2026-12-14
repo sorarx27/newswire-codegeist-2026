@@ -51,9 +51,11 @@ function buildQuery(topics, excludes) {
   return [base, negatives].filter(Boolean).join(" ");
 }
 
-// Keyless live discovery through Google News RSS.
-export async function discoverNews({ topics, excludeKeywords, freshnessHours = 72 }) {
-  const query = buildQuery(topics, excludeKeywords);
+// Keyless live discovery through Google News RSS. Pass rawQuery for an
+// unquoted multi-term search (Google News ANDs the terms), which is how
+// same-story coverage from other outlets is found for a headline.
+export async function discoverNews({ topics, excludeKeywords, freshnessHours = 72, rawQuery = "" }) {
+  const query = rawQuery || buildQuery(topics, excludeKeywords);
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
 
   const response = await api.fetch(url, { headers: { Accept: "application/rss+xml, application/xml, text/xml" } });

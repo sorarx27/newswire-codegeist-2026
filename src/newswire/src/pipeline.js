@@ -325,7 +325,59 @@ async function scout(run) {
 
   if (!candidates.length) throw new Error("Every candidate was too similar to a past story. Add a new topic.");
 
-  run.candidates = candidates;
+  // Real momentum/corrobation signal: for each shortlisted story, search for
+  // related recent coverage. coverageCount feeds Triage scoring; the top
+  // related items become extra Research sources so QA verifies across outlets.
+  const enriched = [];
+  for (const candidate of candidates) {
+    let coverageCount = 0;
+    let relatedCoverage = [];
+    try {
+      // Distinctive-term OR search: a quoted full headline matches almost
+      // nothing, and an AND of every word matches almost nothing either.
+      // OR-ing the longest salient words surfaces same-story coverage,
+      // which we then filter by title relatedness.
+      const stopwords = new Set(["with", "from", "that", "this", "onto", "over", "into", "after", "amid", "their", "will"]);
+      const terms = [...new Set(candidate.title.replace(/[^\w\s-]/g, " ").split(/\s+/).filter((w) => w.length > 4 && !stopwords.has(w.toLowerCase())))]
+        .sort((a, b) => b.length - a.length)
+        .slice(0, 5);
+      const related = await discoverNews({
+        rawQuery: terms.map((term) => `"${term}"`).join(" OR "),
+        excludeKeywords: [],
+        freshnessHours: run.config.freshnessHours || 72,
+      });
+      const distinct = related.filter((item) => item.link !== candidate.sourceUrl);
+      // Same-story coverage carries different headlines, so title similarity
+      // is the wrong relevance test. Sharing at least two of the candidate's
+      // salient terms is the signal that an item covers the same story.
+      const termSet = new Set(terms.map((term) => term.toLowerCase()));
+      const overlap = (item) =>
+        [...termSet].filter((term) => item.title.toLowerCase().includes(term)).length;
+      const relevant = distinct
+        .map((item) => ({ item, overlap: overlap(item) }))
+        .filter((entry) => entry.overlap >= 2 && jaccard(entry.item.title, candidate.title) < 0.92)
+        .sort((a, b) => b.overlap - a.overlap)
+        .map((entry) => entry.item);
+      coverageCount = relevant.length;
+      relatedCoverage = relevant
+        .slice(0, 2)
+        .map((item) => ({
+          title: item.title,
+          link: item.link,
+          pubDate: item.pubDate,
+          sourceName: item.sourceName,
+          description: item.description,
+        }));
+      console.log(
+        `coverage "${candidate.title}": raw=${related.length} distinct=${distinct.length} relevant=${relevant.length} picked=${relatedCoverage.length}`
+      );
+    } catch (error) {
+      console.log(`coverage search failed for "${candidate.title}": ${String(error).slice(0, 150)}`);
+    }
+    enriched.push({ ...candidate, coverageCount, relatedCoverage });
+  }
+
+  run.candidates = enriched;
   await setStage(run, "TRIAGE");
   await addComment(
     run.issueKey,
@@ -352,7 +404,10 @@ async function triage(run) {
     await addComment(
       run.issueKey,
       `QA triage recommends ${recommendedId}: ${result.recommendation || ""}\nScorecard:\n${scores
-        .map((score) => `${score.candidateId}: total ${score.total} (${score.rationale || ""})`)
+        .map((score) => {
+          const coverage = run.candidates.find((c) => c.id === score.candidateId)?.coverageCount;
+          return `${score.candidateId}: total ${score.total} (${score.rationale || ""})${coverage !== undefined ? ` · related coverage: ${coverage}` : ""}`;
+        })
         .join("\n")}\nWaiting for the editor to choose in the NewsWire console.`,
       { asApp: true }
     );
@@ -381,6 +436,19 @@ async function research(run) {
     },
   ];
 
+  // Corroborating outlets found by Scout's coverage search (same story,
+  // different publishers) so QA verifies across sources, not one article.
+  for (const related of (candidate.relatedCoverage || []).slice(0, 2)) {
+    const fetched = await fetchArticle(related.link, related.description || "");
+    sources.push({
+      url: fetched.url || related.link,
+      title: related.title,
+      text: fetched.text || related.description || "",
+      fetched: fetched.ok,
+    });
+  }
+
+  console.log(`research sources for ${run.issueKey}: ${sources.map((s) => `${s.fetched ? 1 : 0}:${s.text.length}`).join(",")}`);
   const result = await askJson({ ...researchPrompt({ config: run.config, candidate, sources, revisionNotes: run.revisionNotes }), maxTokens: 8000 });
   run.brief = { ...result, fetchedSources: sources, candidate };
   run.revisionNotes = [];

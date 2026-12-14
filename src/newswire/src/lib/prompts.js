@@ -53,6 +53,7 @@ CANDIDATES:
 ${JSON.stringify(candidates)}
 
 Score each 1-10 on timeliness, momentum, audienceUtility, nicheFit, novelty. Compute total as the sum.
+Candidates may include coverageCount: how many related recent articles a fresh news search found for that story (sampled, max 12). Use it as your momentum evidence — more coverage means more momentum — and never invent trend statistics beyond what coverageCount supports.
 Return JSON:
 {
   "scores": [
@@ -91,6 +92,7 @@ Return JSON:
 Rules:
 - Every claim needs a sourceUrl from FETCHED SOURCE MATERIAL and an exact supporting quote copied word-for-word (max 30 words).
 - Prefer 4-6 claims. Never invent numbers or quotes.
+- If multiple sources are provided, spread claims across them: cite each source only for facts its own text supports, include at least one claim from each corroborating source that adds distinct facts, and note agreement/conflict between sources in the draft where relevant.
 - Keep the JSON compact: short quotes, no repetition.
 - The draft must only assert what the claims establish.`,
   };
