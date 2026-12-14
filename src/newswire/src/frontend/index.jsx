@@ -547,6 +547,9 @@ function App() {
   const runsList = data.runs || [];
   const savedList = data.savedStories || [];
   const draftsList = runsList.filter((entry) => entry.finalPageId);
+  // Completed drafts leave the Drafts tab (whether closed in Jira directly
+  // or via Mark complete here); Dashboard/funnel history still counts them.
+  const visibleDrafts = draftsList.filter((entry) => entry.jiraCategory !== "done");
   const latestDraft = draftsList[0] || null;
   const memoryCounts = {
     approved: memory.filter((entry) => entry.decision === "APPROVED").length,
@@ -758,7 +761,7 @@ function App() {
                 const result = await call("markRunComplete", { issueKey: draftDetail.issueKey });
                 if (result?.ok) {
                   setNotice(`${draftDetail.issueKey} marked complete in Jira.`);
-                  await openDraft(draftDetail.issueKey);
+                  setDraftDetail(null);
                 }
               }}
             >
@@ -782,12 +785,12 @@ function App() {
     </Stack>
   ) : (
     <Stack space="space.200">
-      {draftsList.length === 0 ? (
+      {visibleDrafts.length === 0 ? (
         <SectionMessage appearance="information" title="No drafts yet">
-          Completed cycles produce Confluence drafts, which appear here.
+          Completed cycles produce Confluence drafts, which appear here until marked complete.
         </SectionMessage>
       ) : (
-        draftsList.map((draft) => (
+        visibleDrafts.map((draft) => (
           <Box key={draft.issueKey} backgroundColor="color.background.success.subtlest" padding="space.200">
             <Stack space="space.100">
               <Heading as="h3" size="small">
