@@ -59,7 +59,7 @@ export async function addComment(issueKey, body, { asApp = false } = {}) {
 // the supported endpoint is POST /rest/api/3/search/jql.
 export async function searchSavedStories(projectKey) {
   if (!projectKey) return [];
-  const jql = `project = ${projectKey} AND labels = "newswire-saved-for-later" ORDER BY created DESC`;
+  const jql = `project = ${projectKey} AND labels = "newswire-saved-for-later" AND statusCategory != Done ORDER BY created DESC`;
   const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
@@ -107,6 +107,70 @@ export async function getIssueText(issueKey) {
     labels: data.fields?.labels || [],
     text: adfToText(data.fields?.description).trim(),
   };
+}
+
+// Moves an issue into the target status category ("In Progress", "Done", ...),
+// hopping along the workflow when no direct transition exists (custom
+// workflows like To Do → Planning → Accepted → … → Complete). Best-effort:
+// returns false instead of throwing so bookkeeping never breaks the pipeline.
+export async function transitionIssue(issueKey, targetCategory, { asApp = true } = {}) {
+  const jira = client(asApp);
+  const targetKey = targetCategory === "Done" ? "done" : targetCategory === "In Progress" ? "indeterminate" : null;
+
+  const postTransition = async (id, fields) => {
+    const response = await jira.requestJira(route`/rest/api/2/issue/${issueKey}/transitions`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(fields ? { transition: { id }, fields } : { transition: { id } }),
+    });
+    return response.ok;
+  };
+
+  try {
+    for (let hop = 0; hop < 6; hop += 1) {
+      const list = await jira.requestJira(route`/rest/api/2/issue/${issueKey}/transitions`);
+      if (!list.ok) return false;
+      const data = await list.json();
+      const transitions = data.transitions || [];
+      if (!transitions.length) return false;
+
+      const landsInTarget = (t) =>
+        t.to?.statusCategory?.name === targetCategory ||
+        (targetKey && t.to?.statusCategory?.key === targetKey) ||
+        t.to?.name === targetCategory;
+
+      const direct = transitions.find(landsInTarget);
+      if (direct) {
+        if (await postTransition(direct.id, null)) return true;
+        if (targetCategory === "Done") {
+          // Many workflows require a resolution on the Done transition.
+          return postTransition(direct.id, { resolution: { name: "Done" } });
+        }
+        return false;
+      }
+
+      // No direct route: take a forward transition and retry. Prefer
+      // publish/accept/submit-style moves and avoid reject/back/revisit loops
+      // that custom workflows (e.g. MC) include at review stages.
+      const backwards = /reject|revisit|back|reopen|decline/i;
+      const forwardRank = (t) => {
+        const name = `${t.name || ""} ${t.to?.name || ""}`.toLowerCase();
+        if (/complete|publish|done/.test(name)) return 0;
+        if (/accept|approve/.test(name)) return 1;
+        if (/submit|review/.test(name)) return 2;
+        if (/start|plan/.test(name)) return 3;
+        return 4;
+      };
+      const candidates = transitions.filter((t) => !backwards.test(t.name || ""));
+      const pool = (candidates.length ? candidates : transitions).slice().sort((a, b) => forwardRank(a) - forwardRank(b));
+      const step = pool[0] || transitions[0];
+      if (!(await postTransition(step.id, null))) return false;
+    }
+    return false;
+  } catch (error) {
+    console.log(`transitionIssue ${issueKey} -> ${targetCategory} failed: ${String(error).slice(0, 200)}`);
+    return false;
+  }
 }
 
 // Uses labels instead of custom workflow statuses so the app works in any Jira project.

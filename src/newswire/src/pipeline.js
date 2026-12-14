@@ -8,7 +8,7 @@ import { scoutPrompt, triagePrompt, researchPrompt, writerPrompt } from "./lib/p
 import { deterministicMatrix, semanticMatrix, verdictFor, critiqueFor } from "./lib/qa";
 import { getMemoryDigest } from "./lib/memory";
 import { createPage, getPage, upsertPage, appendToPage, resolveSpaceId } from "./lib/confluence";
-import { addComment, setStageLabel, createEditorialIssue, getIssueText } from "./lib/jira";
+import { addComment, setStageLabel, createEditorialIssue, getIssueText, transitionIssue } from "./lib/jira";
 import { buildPackage } from "./lib/package";
 import { escapeHtml, markdownToStorage, jaccard, truncate } from "./lib/text";
 import { getConfig } from "./lib/config";
@@ -240,6 +240,7 @@ export async function runSavedTopic({ savedIssueKey }) {
   await addComment(issueKey, `Started from saved topic ${savedIssueKey}. Skipping Scout and Triage — entering at Research.`, { asApp: true });
   await setStageLabel(issueKey, "RESEARCHING", { asApp: true });
   await addComment(savedIssueKey, `News cycle ${issueKey} started from this saved topic.`, { asApp: true }).catch(() => {});
+  await transitionIssue(savedIssueKey, "In Progress", { asApp: true });
   await enqueue(issueKey, "RESEARCH");
   return { issueKey };
 }
@@ -468,6 +469,13 @@ async function write(run) {
     negativeKeywords: [],
   };
   await appendMemoryEntry(entry);
+
+  // A cycle started from a saved topic closes that backlog ticket once the
+  // draft exists, so it leaves To Do / the Saved For Later tab.
+  if (run.savedFrom) {
+    await transitionIssue(run.savedFrom, "Done", { asApp: true });
+    await addComment(run.savedFrom, `Published as draft page ${page.id} in cycle ${run.issueKey}.`, { asApp: true }).catch(() => {});
+  }
 
   if (run.config.memoryPageId) {
     const snippet = `<p><strong>${escapeHtml(entry.date)}</strong> — ${escapeHtml(entry.title)}: ${escapeHtml(
