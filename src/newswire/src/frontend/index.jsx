@@ -25,14 +25,21 @@ import ForgeReconciler, {
   TextArea,
   Textfield,
   Toggle,
+  UserPicker,
 } from "@forge/react";
 
 const RUNNING = ["SCOUTING", "TRIAGE", "RESEARCHING", "VERIFYING", "WRITING"];
 const PIPELINE_STEPS = ["Scout", "Triage", "Research", "Verify", "Write", "Publish"];
 const WIZARD_STEPS = ["Connect", "Settings", "Desk"];
 
+// Stored stage overlaid with the live Jira status: closed in Jira = Complete here.
+function displayStage(entry) {
+  if (!entry) return "";
+  return entry.jiraCategory === "done" || entry.stage === "COMPLETE" ? "COMPLETE" : entry.stage;
+}
+
 function stageAppearance(stage) {
-  if (stage === "READY_TO_PUBLISH") return "success";
+  if (stage === "READY_TO_PUBLISH" || stage === "COMPLETE") return "success";
   if (stage === "FAILED") return "removed";
   if (String(stage || "").startsWith("AWAITING")) return "moved";
   return "inprogress";
@@ -59,6 +66,7 @@ function stageIndex(stage) {
     case "WRITING":
       return 4;
     case "READY_TO_PUBLISH":
+    case "COMPLETE":
       return 6;
     default:
       return 0;
@@ -165,6 +173,7 @@ function App() {
   const [tabIndex, setTabIndex] = useState(0);
   const [draftDetail, setDraftDetail] = useState(null);
   const [savedDetail, setSavedDetail] = useState(null);
+  const [assigneeId, setAssigneeId] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -191,6 +200,7 @@ function App() {
       try {
         const next = await refresh(true);
         setView(initialView(next.config));
+        if (next.config.defaultAssigneeAccountId) setAssigneeId(next.config.defaultAssigneeAccountId);
         // Adopt a cycle that is still in flight; completed batches stay hidden.
         const active = next.activeRun;
         if (active && (RUNNING.includes(active.stage) || String(active.stage || "").startsWith("AWAITING"))) {
@@ -551,7 +561,7 @@ function App() {
               </Heading>
               <Inline space="space.100" alignBlock="center">
                 <Lozenge>{latestDraft.issueKey}</Lozenge>
-                <Lozenge appearance={stageAppearance(latestDraft.stage)}>{latestDraft.stage}</Lozenge>
+                <Lozenge appearance={stageAppearance(displayStage(latestDraft))}>{displayStage(latestDraft)}</Lozenge>
                 <Text>Confluence page {latestDraft.finalPageId}</Text>
                 <Text>Updated {latestDraft.updatedAt}</Text>
                 <Button
@@ -601,7 +611,7 @@ function App() {
             runsList.slice(0, 5).map((entry) => (
               <Inline key={entry.issueKey} space="space.100" alignBlock="center">
                 <Text>{entry.issueKey}</Text>
-                <Lozenge appearance={stageAppearance(entry.stage)}>{entry.stage}</Lozenge>
+                <Lozenge appearance={stageAppearance(displayStage(entry))}>{displayStage(entry)}</Lozenge>
                 <Text>{entry.candidates} candidates</Text>
                 <Text>Updated {entry.updatedAt}</Text>
               </Inline>
@@ -653,6 +663,27 @@ function App() {
             <Button onClick={() => copyText(draftDetail.package.markdown, "Markdown")}>Copy Markdown</Button>
           </Inline>
 
+          {draftDetail.stage === "READY_TO_PUBLISH" ? (
+            <LoadingButton
+              isLoading={busy === "markRunComplete"}
+              iconBefore="check-circle"
+              onClick={async () => {
+                const result = await call("markRunComplete", { issueKey: draftDetail.issueKey });
+                if (result?.ok) {
+                  setNotice(`${draftDetail.issueKey} marked complete in Jira.`);
+                  await openDraft(draftDetail.issueKey);
+                }
+              }}
+            >
+              Mark complete
+            </LoadingButton>
+          ) : null}
+          {draftDetail.stage === "COMPLETE" ? (
+            <SectionMessage appearance="success" title="Complete">
+              This article is closed in Jira.
+            </SectionMessage>
+          ) : null}
+
           <Text>
             Confluence draft page {draftDetail.finalPageId}
             {draftDetail.briefPageId ? ` · Brief page ${draftDetail.briefPageId}` : ""}
@@ -677,7 +708,7 @@ function App() {
               </Heading>
               <Inline space="space.100" alignBlock="center">
                 <Lozenge>{draft.issueKey}</Lozenge>
-                <Lozenge appearance={stageAppearance(draft.stage)}>{draft.stage}</Lozenge>
+                <Lozenge appearance={stageAppearance(displayStage(draft))}>{displayStage(draft)}</Lozenge>
               </Inline>
               <Text>
                 Confluence draft page {draft.finalPageId}
@@ -741,7 +772,10 @@ function App() {
           iconBefore="send"
           isLoading={busy === "runSavedTopic"}
           onClick={async () => {
-            const started = await call("runSavedTopic", { savedIssueKey: savedDetail.savedIssueKey });
+            const started = await call("runSavedTopic", {
+              savedIssueKey: savedDetail.savedIssueKey,
+              assigneeAccountId: assigneeId || undefined,
+            });
             if (started?.issueKey) {
               setSessionIssueKey(started.issueKey);
               setSavedDetail(null);
@@ -847,6 +881,19 @@ function App() {
       {alerts}
 
       <Inline space="space.100" alignBlock="center" alignInline="end">
+        <UserPicker
+          label="Assign to"
+          name="assignee"
+          placeholder="Select user"
+          defaultValue={assigneeId || undefined}
+          onChange={(value) => {
+            // UI Kit emits a user object whose account ID lives in `id`.
+            const picked = Array.isArray(value) ? value[0] : value;
+            setAssigneeId(
+              typeof picked === "string" ? picked : picked?.id || picked?.value || picked?.accountId || ""
+            );
+          }}
+        />
         <Button appearance="subtle" iconBefore="settings" onClick={() => setView("connect")}>
           Settings
         </Button>
@@ -857,7 +904,10 @@ function App() {
             isLoading={busy === "startRun"}
             isDisabled={!data.config.jiraProjectKey}
             onClick={async () => {
-              const started = await call("startRun", { projectKey: data.config.jiraProjectKey });
+              const started = await call("startRun", {
+                projectKey: data.config.jiraProjectKey,
+                assigneeAccountId: assigneeId || undefined,
+              });
               if (started) {
                 setSessionIssueKey(started.issueKey);
                 setTabIndex(1);
@@ -1066,6 +1116,23 @@ function App() {
                   <Button onClick={() => copyText(stripMarkdown(run.package.markdown), "Text")}>Copy Text</Button>
                   <Button onClick={() => copyText(run.package.markdown, "Markdown")}>Copy Markdown</Button>
                 </Inline>
+                {run.stage === "READY_TO_PUBLISH" ? (
+                  <LoadingButton
+                    isLoading={busy === "markRunComplete"}
+                    iconBefore="check-circle"
+                    onClick={async () => {
+                      const result = await call("markRunComplete", { issueKey: run.issueKey });
+                      if (result?.ok) setNotice(`${run.issueKey} marked complete in Jira.`);
+                    }}
+                  >
+                    Mark complete
+                  </LoadingButton>
+                ) : null}
+                {run.stage === "COMPLETE" ? (
+                  <SectionMessage appearance="success" title="Complete">
+                    This article is closed in Jira.
+                  </SectionMessage>
+                ) : null}
               </Stack>
             </Box>
           ) : null}

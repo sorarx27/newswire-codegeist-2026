@@ -11,9 +11,22 @@ import { createPage, getPage, upsertPage, appendToPage, resolveSpaceId } from ".
 import { addComment, setStageLabel, createEditorialIssue, getIssueText, transitionIssue } from "./lib/jira";
 import { buildPackage } from "./lib/package";
 import { escapeHtml, markdownToStorage, jaccard, truncate } from "./lib/text";
-import { getConfig } from "./lib/config";
+import { getConfig, saveConfig } from "./lib/config";
 
 const queue = new Queue({ key: QUEUE_KEY });
+
+// Remembers the last assignee picked in the console as the default for next time.
+async function rememberAssignee(accountId, assigneeAccountId) {
+  if (!assigneeAccountId) return;
+  try {
+    const config = await getConfig();
+    if (config.defaultAssigneeAccountId !== assigneeAccountId) {
+      await saveConfig({ defaultAssigneeAccountId: assigneeAccountId }, accountId);
+    }
+  } catch {
+    // Non-critical: the run itself already carries the assignee.
+  }
+}
 
 async function enqueue(issueKey, stage) {
   await queue.push({ body: { issueKey, stage } });
@@ -29,16 +42,19 @@ async function setStage(run, stage) {
 // Entry points called by the UI resolver
 // ---------------------------------------------------------------------------
 
-export async function startRun({ projectKey, accountId, asApp = false }) {
+export async function startRun({ projectKey, accountId, asApp = false, assigneeAccountId = "" }) {
   const config = await getConfig();
   if (!config.jiraProjectKey && !projectKey) throw new Error("Configure a Jira project first.");
   const targetProject = projectKey || config.jiraProjectKey;
+  const assignee = assigneeAccountId || config.defaultAssigneeAccountId || "";
+  await rememberAssignee(accountId, assigneeAccountId);
 
   const issueKey = await createEditorialIssue({
     projectKey: targetProject,
     summary: `NewsWire editorial run ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
     description: "Automated editorial cycle. Watch this ticket for the agent audit trail.",
     asApp,
+    assigneeAccountId: assignee,
   });
 
   const run = {
@@ -46,6 +62,7 @@ export async function startRun({ projectKey, accountId, asApp = false }) {
     stage: "SCOUTING",
     startedAt: new Date().toISOString(),
     startedBy: accountId || "unknown",
+    assigneeAccountId: assignee || "",
     configVersion: config.version,
     config,
     candidates: [],
@@ -200,17 +217,30 @@ export async function getSavedTopic(savedIssueKey) {
 
 // Starts a fresh cycle from a saved topic, skipping Scout and Triage: the
 // editor already chose this story, so the pipeline enters at Research.
-export async function runSavedTopic({ savedIssueKey }) {
+export async function markRunComplete({ issueKey }) {
+  const run = await getRun(issueKey);
+  if (!run) throw new Error("Run not found.");
+  const ok = await transitionIssue(issueKey, "Done", { asApp: true });
+  if (ok) {
+    await addComment(issueKey, "Marked complete from NewsWire.", { asApp: true }).catch(() => {});
+  }
+  return { ok, issueKey };
+}
+
+export async function runSavedTopic({ savedIssueKey, assigneeAccountId = "", accountId = "" }) {
   const saved = await getSavedTopic(savedIssueKey);
   const candidate = saved.candidate;
   if (!candidate?.title) throw new Error("Saved topic has no candidate data.");
 
   const config = await getConfig();
+  const assignee = assigneeAccountId || config.defaultAssigneeAccountId || "";
+  await rememberAssignee(accountId, assigneeAccountId);
   const issueKey = await createEditorialIssue({
     projectKey: config.jiraProjectKey,
     summary: `NewsWire editorial run (saved topic ${savedIssueKey})`,
     description: `Started from saved-for-later ticket ${savedIssueKey}: ${candidate.title}`,
     asApp: true,
+    assigneeAccountId: assignee,
   });
 
   const run = {
@@ -218,6 +248,7 @@ export async function runSavedTopic({ savedIssueKey }) {
     stage: "RESEARCHING",
     startedAt: new Date().toISOString(),
     startedBy: "saved-for-later",
+    assigneeAccountId: assignee || "",
     configVersion: config.version,
     config,
     candidates: [candidate],

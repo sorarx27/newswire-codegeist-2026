@@ -24,7 +24,7 @@ async function pickIssueType(projectKey, asApp) {
   }
 }
 
-export async function createEditorialIssue({ projectKey, summary, description, asApp = false, labels = ["newswire-run"] }) {
+export async function createEditorialIssue({ projectKey, summary, description, asApp = false, labels = ["newswire-run"], assigneeAccountId = "" }) {
   const issueType = await pickIssueType(projectKey, asApp);
   const response = await client(asApp).requestJira(route`/rest/api/2/issue`, {
     method: "POST",
@@ -36,6 +36,7 @@ export async function createEditorialIssue({ projectKey, summary, description, a
         description,
         issuetype: { name: issueType },
         labels,
+        ...(assigneeAccountId ? { assignee: { accountId: assigneeAccountId } } : {}),
       },
     }),
   });
@@ -107,6 +108,31 @@ export async function getIssueText(issueKey) {
     labels: data.fields?.labels || [],
     text: adfToText(data.fields?.description).trim(),
   };
+}
+
+// Live workflow status for a batch of issues, keyed by issue key.
+export async function getIssueStatuses(keys) {
+  const wanted = (keys || []).filter(Boolean);
+  if (!wanted.length) return {};
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jql: `key in (${wanted.join(",")})`,
+      fields: ["status"],
+      maxResults: 50,
+    }),
+  });
+  if (!response.ok) return {};
+  const data = await response.json();
+  const byKey = {};
+  for (const issue of data.issues || []) {
+    byKey[issue.key] = {
+      name: issue.fields?.status?.name || "",
+      category: issue.fields?.status?.statusCategory?.key || "",
+    };
+  }
+  return byKey;
 }
 
 // Moves an issue into the target status category ("In Progress", "Done", ...),

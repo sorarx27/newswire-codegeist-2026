@@ -24,6 +24,7 @@ export const DEFAULT_CONFIG = {
   gates: { storySelection: "HUMAN", qaFactCheck: "AUTO" },
   qa: { strict: true, maxAutoLoops: 1 },
   schedule: { enabled: false },
+  defaultAssigneeAccountId: "",
 };
 
 export async function getConfig() {

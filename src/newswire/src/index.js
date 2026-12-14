@@ -1,9 +1,9 @@
 import Resolver from "@forge/resolver";
 import { getConfig, saveConfig } from "./lib/config";
-import { listProjects, searchSavedStories } from "./lib/jira";
+import { listProjects, searchSavedStories, getIssueStatuses } from "./lib/jira";
 import { listSpaces, resolveSpaceId } from "./lib/confluence";
 import { seedDemo } from "./seed";
-import { startRun, selectCandidate, approveQa, saveForLater, getSavedTopic, runSavedTopic } from "./pipeline";
+import { startRun, selectCandidate, approveQa, saveForLater, getSavedTopic, runSavedTopic, markRunComplete } from "./pipeline";
 import { listRuns, getRun, getMemoryEntries } from "./lib/state";
 
 const appResolver = new Resolver();
@@ -27,7 +27,7 @@ function parseTopics(text) {
 
 appResolver.define("getState", async () => {
   const [config, runs] = await Promise.all([getConfig(), listRuns()]);
-  const activeRun = runs[0] || null;
+  let activeRun = runs[0] || null;
 
   let savedStories = [];
   try {
@@ -36,11 +36,25 @@ appResolver.define("getState", async () => {
     savedStories = [];
   }
 
+  // Live Jira status overlays the stored stage: a ticket the assignee closed
+  // in Jira shows as Complete here without any polling/sync job.
+  let statusByKey = {};
+  try {
+    statusByKey = await getIssueStatuses(runs.map((run) => run.issueKey));
+  } catch {
+    statusByKey = {};
+  }
+  if (activeRun?.finalPageId && statusByKey[activeRun.issueKey]?.category === "done") {
+    activeRun = { ...activeRun, stage: "COMPLETE" };
+  }
+
   return {
     config,
     runs: runs.map((run) => ({
       issueKey: run.issueKey,
       stage: run.stage,
+      jiraStatus: statusByKey[run.issueKey]?.name || "",
+      jiraCategory: statusByKey[run.issueKey]?.category || "",
       updatedAt: run.updatedAt,
       candidates: run.candidates?.length || 0,
       headline: run.package?.headline || run.candidates?.find((c) => c.id === run.selectedCandidateId)?.title || "",
@@ -107,7 +121,7 @@ appResolver.define("seed", async ({ payload, context }) => {
 });
 
 appResolver.define("startRun", async ({ payload, context }) => {
-  return startRun({ projectKey: payload.projectKey, accountId: context.accountId });
+  return startRun({ projectKey: payload.projectKey, accountId: context.accountId, assigneeAccountId: payload.assigneeAccountId || "" });
 });
 
 appResolver.define("selectCandidate", async ({ payload }) => {
@@ -122,8 +136,12 @@ appResolver.define("getSavedStory", async ({ payload }) => {
   return getSavedTopic(payload.savedIssueKey);
 });
 
-appResolver.define("runSavedTopic", async ({ payload }) => {
-  return runSavedTopic({ savedIssueKey: payload.savedIssueKey });
+appResolver.define("runSavedTopic", async ({ payload, context }) => {
+  return runSavedTopic({ savedIssueKey: payload.savedIssueKey, assigneeAccountId: payload.assigneeAccountId || "", accountId: context.accountId });
+});
+
+appResolver.define("markRunComplete", async ({ payload }) => {
+  return markRunComplete({ issueKey: payload.issueKey });
 });
 
 appResolver.define("approveQa", async ({ payload }) => {
@@ -131,7 +149,17 @@ appResolver.define("approveQa", async ({ payload }) => {
 });
 
 appResolver.define("getRun", async ({ payload }) => {
-  return getRun(payload.issueKey);
+  const run = await getRun(payload.issueKey);
+  if (!run) return run;
+  try {
+    const statuses = await getIssueStatuses([payload.issueKey]);
+    const status = statuses[payload.issueKey];
+    if (status?.category === "done") return { ...run, stage: "COMPLETE", jiraStatus: status.name };
+    if (status) return { ...run, jiraStatus: status.name };
+  } catch {
+    // Fall back to the stored stage.
+  }
+  return run;
 });
 
 appResolver.define("getMemory", async () => {
