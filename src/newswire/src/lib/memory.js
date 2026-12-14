@@ -8,6 +8,7 @@ export async function getMemoryDigest(limit = 10) {
 
   const approved = entries.filter((entry) => entry.decision === "APPROVED");
   const rejected = entries.filter((entry) => entry.decision === "REJECTED");
+  const saved = entries.filter((entry) => entry.decision === "SAVED");
   const negatives = [...new Set(rejected.flatMap((entry) => entry.negativeKeywords || []))];
 
   return [
@@ -15,6 +16,7 @@ export async function getMemoryDigest(limit = 10) {
     ...approved.map((entry) => `- ${entry.title}`),
     `Recent rejections (${rejected.length}):`,
     ...rejected.map((entry) => `- ${entry.title} :: ${entry.reason}`),
+    saved.length ? `Saved for later (already on the board, do not re-pitch):\n${saved.map((entry) => `- ${entry.title}`).join("\n")}` : "",
     negatives.length ? `Auto-derived negative keywords: ${negatives.join(", ")}` : "",
   ]
     .filter(Boolean)
@@ -22,7 +24,8 @@ export async function getMemoryDigest(limit = 10) {
 }
 
 export function memoryStorageRow(entry) {
-  const verdict = entry.decision === "APPROVED" ? "Approved" : "Rejected";
+  const verdict =
+    entry.decision === "APPROVED" ? "Approved" : entry.decision === "SAVED" ? "Saved" : "Rejected";
   return `<tr>
   <td>${escapeHtml(entry.date || "")}</td>
   <td>${escapeHtml(entry.title || "")}</td>

@@ -100,6 +100,57 @@ export async function approveQa({ issueKey, decision }) {
   return run;
 }
 
+// Saves one candidate as its own labelled To Do ticket so an editor can
+// publish it in a later cycle. Also logged in editorial memory as SAVED so
+// Scout does not re-pitch the same story next cycle.
+export async function saveForLater({ issueKey, candidateId }) {
+  const run = await getRun(issueKey);
+  if (!run) throw new Error("Run not found.");
+
+  const candidate = (run.candidates || []).find((item) => item.id === candidateId);
+  if (!candidate) throw new Error("Candidate not found in this run.");
+
+  const score = run.triage?.scores?.find((item) => item.candidateId === candidateId);
+  const description = [
+    candidate.summary || "",
+    "",
+    `Source: ${candidate.sourceUrl || ""}`,
+    score ? `QA score: ${score.total}/50 — ${score.rationale || ""}` : "",
+    "",
+    `Saved for later from editorial cycle ${issueKey}. Publish it any time from the board (label: newswire-saved-for-later).`,
+  ]
+    .filter((line) => line !== null && line !== undefined)
+    .join("\n");
+
+  const savedIssueKey = await createEditorialIssue({
+    projectKey: run.config.jiraProjectKey,
+    summary: candidate.title,
+    description,
+    asApp: true,
+    labels: ["newswire-saved-for-later"],
+  });
+
+  const entry = {
+    date: new Date().toISOString().slice(0, 10),
+    title: candidate.title,
+    decision: "SAVED",
+    reason: `Saved for later (QA score ${score?.total ?? "?"}). Ticket ${savedIssueKey}.`,
+    issueKey: savedIssueKey,
+    negativeKeywords: [],
+  };
+  await appendMemoryEntry(entry);
+
+  if (run.config.memoryPageId) {
+    const snippet = `<p><strong>${escapeHtml(entry.date)}</strong> — ${escapeHtml(entry.title)}: Saved for later. ${escapeHtml(
+      entry.reason
+    )}</p>`;
+    await appendToPage(run.config.memoryPageId, snippet, { asApp: true }).catch(() => {});
+  }
+
+  await addComment(issueKey, `Saved for later: "${candidate.title}" → ${savedIssueKey}`, { asApp: true });
+  return { savedIssueKey };
+}
+
 // ---------------------------------------------------------------------------
 // Async pipeline
 // ---------------------------------------------------------------------------

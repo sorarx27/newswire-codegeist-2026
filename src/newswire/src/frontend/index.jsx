@@ -515,14 +515,33 @@ function App() {
                             </Link>
                           </Inline>
                           {score ? <Text>{score.rationale}</Text> : null}
-                          {run.stage === "AWAITING_SELECTION" ? (
-                            <Button
-                              appearance={isRecommended ? "primary" : "default"}
-                              onClick={() => call("selectCandidate", { issueKey: run.issueKey, candidateId: candidate.id })}
+                          <Inline space="space.100">
+                            {run.stage === "AWAITING_SELECTION" ? (
+                              <Button
+                                appearance={isRecommended ? "primary" : "default"}
+                                onClick={() => call("selectCandidate", { issueKey: run.issueKey, candidateId: candidate.id })}
+                              >
+                                Select this story
+                              </Button>
+                            ) : null}
+                            <LoadingButton
+                              isLoading={busy === "saveCandidateForLater"}
+                              iconBefore="bookmark"
+                              onClick={async () => {
+                                const saved = await call("saveCandidateForLater", {
+                                  issueKey: run.issueKey,
+                                  candidateId: candidate.id,
+                                });
+                                if (saved?.savedIssueKey) {
+                                  setNotice(
+                                    `Saved for later as ${saved.savedIssueKey} — in To Do with label newswire-saved-for-later.`
+                                  );
+                                }
+                              }}
                             >
-                              Select this story
-                            </Button>
-                          ) : null}
+                              Save for later
+                            </LoadingButton>
+                          </Inline>
                         </Stack>
                       ) : (
                         <Button

@@ -24,7 +24,7 @@ async function pickIssueType(projectKey, asApp) {
   }
 }
 
-export async function createEditorialIssue({ projectKey, summary, description, asApp = false }) {
+export async function createEditorialIssue({ projectKey, summary, description, asApp = false, labels = ["newswire-run"] }) {
   const issueType = await pickIssueType(projectKey, asApp);
   const response = await client(asApp).requestJira(route`/rest/api/2/issue`, {
     method: "POST",
@@ -35,7 +35,7 @@ export async function createEditorialIssue({ projectKey, summary, description, a
         summary,
         description,
         issuetype: { name: issueType },
-        labels: ["newswire-run"],
+        labels,
       },
     }),
   });
