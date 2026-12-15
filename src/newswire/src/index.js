@@ -96,6 +96,10 @@ appResolver.define("listSpaces", async () => {
 
 appResolver.define("saveSettings", async ({ payload, context }) => {
   const patch = {};
+  const publicationName = String(payload.publicationName || "").trim();
+  if (publicationName) patch.publicationName = publicationName;
+  const niche = String(payload.niche || "").trim();
+  if (niche) patch.niche = niche;
   if (payload.topicsText !== undefined) patch.topics = parseTopics(payload.topicsText);
   if (payload.excludeText !== undefined) {
     patch.excludeKeywords = String(payload.excludeText)

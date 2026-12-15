@@ -146,8 +146,53 @@ function MarkdownParagraphs({ markdown }) {
   );
 }
 
+const NICHE_PRESETS = [
+  {
+    label: "Technology",
+    niche: "Enterprise AI and developer infrastructure",
+    topics: [
+      { label: "AI agents", keywords: ["AI agent", "agentic workflow"] },
+      { label: "Cloud tooling", keywords: ["serverless", "cloud platform"] },
+    ],
+    excludeKeywords: ["crypto", "celebrity"],
+  },
+  {
+    label: "Health",
+    niche:
+      "Healthcare, medicine, and life sciences — medical research breakthroughs, clinical practice, health policy, and hospital operations for clinicians and informed patients",
+    topics: [
+      { label: "Medical research", keywords: ["medical breakthrough", "clinical trial", "new study"] },
+      { label: "Health policy", keywords: ["health policy", "healthcare regulation"] },
+      { label: "Wellness", keywords: ["mental health research", "nutrition study"] },
+    ],
+    excludeKeywords: ["celebrity", "miracle cure"],
+  },
+  {
+    label: "Finance & business",
+    niche:
+      "Business, markets, and finance — company earnings, market moves, fintech, startups, and economic policy for operators and investors",
+    topics: [
+      { label: "Earnings", keywords: ["earnings report", "quarterly results"] },
+      { label: "Markets", keywords: ["stock market", "interest rates"] },
+      { label: "Startups", keywords: ["startup funding", "venture capital"] },
+    ],
+    excludeKeywords: ["celebrity", "rumor"],
+  },
+  {
+    label: "General news",
+    niche: "Broad daily news — politics, science, culture, and major world events",
+    topics: [
+      { label: "World", keywords: ["breaking news", "world leaders"] },
+      { label: "Science", keywords: ["science discovery", "space mission"] },
+    ],
+    excludeKeywords: ["celebrity gossip"],
+  },
+];
+
 function configToForm(config) {
   return {
+    publicationName: config.publicationName || "",
+    niche: config.niche || "",
     projectKey: config.jiraProjectKey || "",
     spaceKey: config.confluenceSpaceKey || "",
     topicsText: (config.topics || [])
@@ -331,6 +376,8 @@ function App() {
 
   async function finishSetup() {
     const saved = await call("saveSettings", {
+      publicationName: form.publicationName,
+      niche: form.niche,
       topicsText: form.topicsText,
       excludeText: form.excludeText,
       styleGuidePageId: form.styleGuidePageId,
@@ -484,6 +531,46 @@ function App() {
             <Heading as="h2" size="medium">
               2. Newsroom settings
             </Heading>
+            <Stack space="space.100">
+              <Text>Start from a niche preset, then make it yours</Text>
+              <Inline space="space.100">
+                {NICHE_PRESETS.map((preset) => (
+                  <Button
+                    key={preset.label}
+                    appearance="subtle"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        niche: preset.niche,
+                        topicsText: preset.topics
+                          .map((topic) => `${topic.label}: ${topic.keywords.join(", ")}`)
+                          .join("\n"),
+                        excludeText: preset.excludeKeywords.join(", "),
+                      })
+                    }
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </Inline>
+            </Stack>
+            <Stack space="space.100">
+              <Text>Publication name</Text>
+              <Textfield
+                value={form.publicationName}
+                placeholder="e.g. MedWire Daily"
+                onChange={(event) => setForm({ ...form, publicationName: event.target.value })}
+              />
+            </Stack>
+            <Stack space="space.100">
+              <Text>Your niche (what this desk covers, and for whom)</Text>
+              <TextArea
+                value={form.niche}
+                minimumRows={2}
+                placeholder="e.g. Healthcare and life sciences — research breakthroughs, clinical practice, and health policy for clinicians"
+                onChange={(event) => setForm({ ...form, niche: event.target.value })}
+              />
+            </Stack>
             <Stack space="space.100">
               <Text>Topics (one per line, `label: keyword, keyword`)</Text>
               <TextArea
