@@ -203,6 +203,11 @@ function configToForm(config) {
     gateSelection: config.gates?.storySelection === "HUMAN",
     gateQa: config.gates?.qaFactCheck === "HUMAN",
     scheduleEnabled: config.schedule?.enabled === true,
+    scheduleInterval: String(config.schedule?.intervalHours || 20),
+    maxCandidates: String(config.maxCandidates || 3),
+    freshnessHours: String(config.freshnessHours || 72),
+    qaStrict: config.qa?.strict !== false,
+    qaLoops: String(config.qa?.maxAutoLoops ?? 1),
     createProject: true,
   };
 }
@@ -386,6 +391,11 @@ function App() {
       gateSelection: form.gateSelection ? "HUMAN" : "AUTO",
       gateQa: form.gateQa ? "HUMAN" : "AUTO",
       scheduleEnabled: form.scheduleEnabled,
+      scheduleIntervalHours: Number(form.scheduleInterval),
+      maxCandidates: Number(form.maxCandidates),
+      freshnessHours: Number(form.freshnessHours),
+      qaStrict: form.qaStrict,
+      qaLoops: Number(form.qaLoops),
       setupComplete: true,
     });
     if (saved) {
@@ -609,12 +619,73 @@ function App() {
                 />
               </Inline>
               <Inline space="space.100" alignBlock="center">
-                <Text>Daily scheduled cycle</Text>
+                <Text>Scheduled cycle</Text>
                 <Toggle
                   isChecked={form.scheduleEnabled}
                   onChange={(event) => setForm({ ...form, scheduleEnabled: event.target.checked })}
                 />
               </Inline>
+            </Inline>
+            <Inline space="space.200" alignBlock="start">
+              <Stack space="space.050">
+                <Text>Schedule cadence</Text>
+                <Select
+                  options={[
+                    { label: "Twice daily", value: "10" },
+                    { label: "Daily", value: "20" },
+                    { label: "Weekly", value: "168" },
+                  ]}
+                  value={
+                    [
+                      { label: "Twice daily", value: "10" },
+                      { label: "Daily", value: "20" },
+                      { label: "Weekly", value: "168" },
+                    ].find((option) => option.value === String(form.scheduleInterval)) || null
+                  }
+                  onChange={(value) => setForm({ ...form, scheduleInterval: value?.value || "20" })}
+                />
+              </Stack>
+              <Stack space="space.050">
+                <Text>Stories per cycle (1–5)</Text>
+                <Textfield
+                  value={form.maxCandidates}
+                  onChange={(event) => setForm({ ...form, maxCandidates: event.target.value })}
+                />
+              </Stack>
+              <Stack space="space.050">
+                <Text>Freshness window (hours)</Text>
+                <Textfield
+                  value={form.freshnessHours}
+                  onChange={(event) => setForm({ ...form, freshnessHours: event.target.value })}
+                />
+              </Stack>
+            </Inline>
+            <Inline space="space.200" alignBlock="start">
+              <Inline space="space.100" alignBlock="center">
+                <Text>Strict QA (block unverified claims)</Text>
+                <Toggle
+                  isChecked={form.qaStrict}
+                  onChange={(event) => setForm({ ...form, qaStrict: event.target.checked })}
+                />
+              </Inline>
+              <Stack space="space.050">
+                <Text>Auto-revision loops before human escalation</Text>
+                <Select
+                  options={[
+                    { label: "0 — escalate immediately", value: "0" },
+                    { label: "1 loop", value: "1" },
+                    { label: "2 loops", value: "2" },
+                  ]}
+                  value={
+                    [
+                      { label: "0 — escalate immediately", value: "0" },
+                      { label: "1 loop", value: "1" },
+                      { label: "2 loops", value: "2" },
+                    ].find((option) => option.value === String(form.qaLoops)) || null
+                  }
+                  onChange={(value) => setForm({ ...form, qaLoops: value?.value || "1" })}
+                />
+              </Stack>
             </Inline>
             <Inline space="space.100">
               <Button onClick={() => setView("connect")}>Back</Button>

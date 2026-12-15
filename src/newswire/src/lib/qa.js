@@ -63,8 +63,14 @@ export async function semanticMatrix({ config, draft, rows, sources }) {
   }
 }
 
-export function verdictFor(rows) {
-  return (rows || []).every((row) => row.status === "PASS") ? "APPROVED" : "DECLINED";
+// Strict QA (default): every claim must PASS. Advisory QA: only outright
+// FAILs block — UNVERIFIED rows proceed with the human gate as backstop.
+export function verdictFor(rows, strict = true) {
+  const list = rows || [];
+  const approved = strict
+    ? list.length > 0 && list.every((row) => row.status === "PASS")
+    : !list.some((row) => row.status === "FAIL");
+  return approved ? "APPROVED" : "DECLINED";
 }
 
 export function critiqueFor(rows) {

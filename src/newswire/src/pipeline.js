@@ -526,7 +526,7 @@ async function verify(run) {
   let rows = deterministicMatrix({ claims, sources });
   rows = await semanticMatrix({ config: run.config, draft: run.brief?.draft || "", rows, sources });
 
-  const verdict = verdictFor(rows);
+  const verdict = verdictFor(rows, run.config.qa?.strict !== false);
   const attempt = run.qaHistory.length + 1;
   run.qaHistory.push({ attempt, verdict, rows, at: new Date().toISOString() });
 

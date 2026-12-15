@@ -123,7 +123,32 @@ appResolver.define("saveSettings", async ({ payload, context }) => {
     if (payload.gateQa !== undefined) gates.qaFactCheck = payload.gateQa;
     patch.gates = gates;
   }
-  if (payload.scheduleEnabled !== undefined) patch.schedule = { enabled: Boolean(payload.scheduleEnabled) };
+  if (payload.maxCandidates !== undefined) {
+    const value = Math.round(Number(payload.maxCandidates));
+    if (Number.isFinite(value)) patch.maxCandidates = Math.min(5, Math.max(1, value));
+  }
+  if (payload.freshnessHours !== undefined) {
+    const value = Math.round(Number(payload.freshnessHours));
+    if (Number.isFinite(value)) patch.freshnessHours = Math.min(336, Math.max(12, value));
+  }
+  if (payload.qaStrict !== undefined || payload.qaLoops !== undefined) {
+    const qa = { ...((await getConfig()).qa || {}) };
+    if (payload.qaStrict !== undefined) qa.strict = Boolean(payload.qaStrict);
+    if (payload.qaLoops !== undefined) {
+      const loops = Math.round(Number(payload.qaLoops));
+      if (Number.isFinite(loops)) qa.maxAutoLoops = Math.min(2, Math.max(0, loops));
+    }
+    patch.qa = qa;
+  }
+  if (payload.scheduleEnabled !== undefined || payload.scheduleIntervalHours !== undefined) {
+    const schedule = { ...((await getConfig()).schedule || {}) };
+    if (payload.scheduleEnabled !== undefined) schedule.enabled = Boolean(payload.scheduleEnabled);
+    if (payload.scheduleIntervalHours !== undefined) {
+      const hours = Math.round(Number(payload.scheduleIntervalHours));
+      if (Number.isFinite(hours)) schedule.intervalHours = Math.min(720, Math.max(4, hours));
+    }
+    patch.schedule = schedule;
+  }
   if (payload.setupComplete !== undefined) patch.setupComplete = Boolean(payload.setupComplete);
   return saveConfig(patch, context.accountId);
 });
