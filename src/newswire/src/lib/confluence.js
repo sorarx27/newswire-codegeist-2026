@@ -35,11 +35,10 @@ export async function ensureSpace({ key, name, asApp = false }) {
   const created = await confluence.requestConfluence(route`/wiki/api/v2/spaces`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      key,
-      name,
-      description: { plain: { value: "NewsWire demo newsroom", representation: "plain" } },
-    }),
+    // No description: the v2 API wants { plain: "..." } and omitting it is
+    // safest (the v1 {value, representation} shape is rejected with
+    // "Representation cannot be null" on fresh sites).
+    body: JSON.stringify({ key, name }),
   });
   if (!created.ok) throw new Error(`Could not create space ${key}: ${created.status} ${await created.text()}`);
   const space = await created.json();
