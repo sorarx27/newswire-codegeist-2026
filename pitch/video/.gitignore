@@ -2,5 +2,7 @@ node_modules/
 out/
 voice.onnx
 voice.onnx.json
+voice-amy.onnx
+voice-amy.onnx.json
 public/clips/
 public/narration/
