@@ -20,7 +20,7 @@ SEGMENTS = [
     ("s2_scout.mp4", "newscycle_1.mp4", [(100, 52)], DURATIONS["b_scout"], None),
     ("s3_research.mp4", "newscycle_2.mp4", [(70, 34)], DURATIONS["c_research"], None),
     ("s4_qa.mp4", "newscycle_1.mp4", [(258, 30)], DURATIONS["d_qa"], "crop=1480:832:430:204,scale=1920:1080"),
-    ("s5_writer.mp4", "newscycle_2.mp4", [(146, 6), (159, 14)], DURATIONS["e_writer"], None),
+    ("s5_writer.mp4", "newscycle_2.mp4", [(146, 4), (159, 14)], DURATIONS["e_writer"], None),
     ("s6_memory.mp4", "newscycle_1.mp4", [(330, 26)], DURATIONS["f_memory"] + 1.5, None),
 ]
 

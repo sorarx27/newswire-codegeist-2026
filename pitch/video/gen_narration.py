@@ -14,7 +14,7 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-VOICE = ROOT / "voice-amy.onnx"
+VOICE = ROOT / "voice-ryan.onnx"
 OUT_DIR = ROOT / "public" / "narration"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -62,7 +62,7 @@ RESPELLINGS = [
     (r"\bCMS\b", "C M S"),
 ]
 
-SENTENCE_PAUSE_S = 0.38
+SENTENCE_PAUSE_S = 0.65
 
 
 def respell(text: str) -> str:
@@ -73,7 +73,7 @@ def respell(text: str) -> str:
 
 def synth_sentence(text: str, out_path: Path) -> None:
     subprocess.run(
-        [sys.executable, "-m", "piper", "-m", str(VOICE), "--length-scale", "1.15", "-f", str(out_path)],
+        [sys.executable, "-m", "piper", "-m", str(VOICE), "--length-scale", "1.3", "-f", str(out_path)],
         input=respell(text).encode("utf-8"),
         check=True,
         stdout=subprocess.DEVNULL,

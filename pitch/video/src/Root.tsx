@@ -73,12 +73,12 @@ const INTRO_FRAMES = 90;
 const END_FRAMES = 105;
 
 const SEGMENTS = [
-  { clip: "clips/s1_setup.mp4", audio: "narration/a_setup.wav", frames: 694, kicker: "SETUP", line: "Connect, pick your niche, define topics" },
-  { clip: "clips/s2_scout.mp4", audio: "narration/b_scout.wav", frames: 784, kicker: "SCOUT + TRIAGE", line: "Live discovery per topic · scored by the QA Editor" },
-  { clip: "clips/s3_research.mp4", audio: "narration/c_research.wav", frames: 462, kicker: "SELECT + RESEARCH", line: "Human gate · sourced brief in Confluence" },
-  { clip: "clips/s4_qa.mp4", audio: "narration/d_qa.wav", frames: 638, kicker: "QA VERIFICATION", line: "Declined claims auto-revise once, then escalate" },
-  { clip: "clips/s5_writer.mp4", audio: "narration/e_writer.wav", frames: 620, kicker: "WRITE + PUBLISH", line: "House-voice draft · copy HTML, text, or Markdown" },
-  { clip: "clips/s6_memory.mp4", audio: "narration/f_memory.wav", frames: 626, kicker: "EDITORIAL MEMORY", line: "Every decision teaches the desk" },
+  { clip: "clips/s1_setup.mp4", audio: "narration/a_setup.wav", frames: 654, kicker: "SETUP", line: "Connect, pick your niche, define topics" },
+  { clip: "clips/s2_scout.mp4", audio: "narration/b_scout.wav", frames: 759, kicker: "SCOUT + TRIAGE", line: "Live discovery per topic · scored by the QA Editor" },
+  { clip: "clips/s3_research.mp4", audio: "narration/c_research.wav", frames: 427, kicker: "SELECT + RESEARCH", line: "Human gate · sourced brief in Confluence" },
+  { clip: "clips/s4_qa.mp4", audio: "narration/d_qa.wav", frames: 514, kicker: "QA VERIFICATION", line: "Declined claims auto-revise once, then escalate" },
+  { clip: "clips/s5_writer.mp4", audio: "narration/e_writer.wav", frames: 563, kicker: "WRITE + PUBLISH", line: "House-voice draft · copy HTML, text, or Markdown" },
+  { clip: "clips/s6_memory.mp4", audio: "narration/f_memory.wav", frames: 538, kicker: "EDITORIAL MEMORY", line: "Every decision teaches the desk" },
 ];
 
 const TOTAL_FRAMES = INTRO_FRAMES + SEGMENTS.reduce((sum, s) => sum + s.frames, 0) + END_FRAMES;
