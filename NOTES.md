@@ -111,9 +111,13 @@ Running log, decisions, and verified platform facts. Newest at the top of the lo
 - Logo processed to transparent PNGs (`pitch/logo/`); NW mark used as agent
   icon (`src/newswire/static/`).
 - Dev web-trigger harness removed before production deploy; lint clean.
-- **Pending user action:** Developer Console → Distribution → enable Sharing
-  (distribution URL printed by `forge deploy -e production`) to get the judge
-  installation link. Also: record the demo video and submit on Devpost.
+- **Sharing enabled** (Sharing with anyone; installation link lives in the
+  Developer Console → Distribution page — do not commit the signed URL).
+  Production at v3.9.0. Dev site bandwidth ~90% used (Dec 15) — wrap up live
+  testing there; fresh installs get a clean allowance.
+- **Pending user action:** record the demo video (<5 min, current tabbed UI)
+  and submit on Devpost before Dec 22, 2026, 12:00 PM PT, with the console
+  installation link pasted in.
 - Known limitations: Google News redirect source URLs; single fetched source
   in bibliography; WordPress = copy-paste package only.
 
