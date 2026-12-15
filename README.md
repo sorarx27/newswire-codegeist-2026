@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="pitch/logo/newswire-logo-512.png" alt="NewsWire" width="420">
+  <img src="assets/logo.png" alt="NewsWire" width="420">
 </p>
 
 # NewsWire — the editorial desk that remembers
@@ -99,11 +99,7 @@ Highlights:
 
 ```
 src/newswire/   The Forge app (manifest, pipeline, UI, skills, prompts)
-pitch/          Demo video project (Remotion), logo assets, demo script
-                 — rendered MP4s are git-ignored; see pitch/video/
-NOTES.md        Build log, decisions, verified platform facts
-MVP_PLAN.md     Original V0.1 spec and scope
-BRIEF.md        Hackathon facts (tracks, prizes, judging)
+assets/         Logo
 ```
 
 ## License

@@ -4,4 +4,9 @@ node_modules/
 .DS_Store
 .agents/
 pitch/*.mp4
+/pitch/
+/AGENTS.md
+/BRIEF.md
+/MVP_PLAN.md
+/NOTES.md
 
