@@ -2,6 +2,7 @@ import { Queue } from "@forge/events";
 import { QUEUE_KEY, AUTO_LOOP_LIMIT } from "./lib/constants";
 import { getRun, saveRun, appendMemoryEntry, getMemoryEntries, saveSavedCandidate, getSavedCandidate } from "./lib/state";
 import { discoverNews } from "./lib/rss";
+import { fetchFeedItems } from "./lib/feeds";
 import { fetchArticle } from "./lib/reader";
 import { askJson } from "./lib/llm";
 import { scoutPrompt, triagePrompt, researchPrompt, writerPrompt } from "./lib/prompts";
@@ -312,10 +313,60 @@ export async function orchestrator(event) {
 async function scout(run) {
   await setStage(run, "SCOUTING");
   const memoryDigest = await getMemoryDigest();
-  const items = await discoverNews({
-    topics: run.config.topics,
-    excludeKeywords: run.config.excludeKeywords,
-    freshnessHours: run.config.freshnessHours,
+
+  // Per-topic searches (not one pooled OR query) so no single topic can
+  // crowd the others out of the slate; results are interleaved round-robin.
+  const buckets = [];
+  for (const topic of run.config.topics || []) {
+    try {
+      buckets.push(
+        await discoverNews({
+          topics: [topic],
+          excludeKeywords: run.config.excludeKeywords,
+          freshnessHours: run.config.freshnessHours,
+        })
+      );
+    } catch (error) {
+      console.log(`topic search failed for "${topic.label}": ${String(error).slice(0, 120)}`);
+      buckets.push([]);
+    }
+  }
+  if (!buckets.some((bucket) => bucket.length)) {
+    // Fall back to one pooled search if every per-topic query came up empty.
+    buckets.push(
+      await discoverNews({
+        topics: run.config.topics,
+        excludeKeywords: run.config.excludeKeywords,
+        freshnessHours: run.config.freshnessHours,
+      })
+    );
+  }
+  const googleItems = [];
+  const maxBucket = Math.max(0, ...buckets.map((bucket) => bucket.length));
+  for (let i = 0; i < maxBucket && googleItems.length < 16; i += 1) {
+    for (const bucket of buckets) {
+      if (bucket[i] && googleItems.length < 16) googleItems.push(bucket[i]);
+    }
+  }
+
+  // Publisher feeds configured by the newsroom, fetched via the reader proxy.
+  const feedItems = [];
+  for (const feedUrl of (run.config.rssFeeds || []).slice(0, 5)) {
+    try {
+      feedItems.push(...(await fetchFeedItems(feedUrl)));
+    } catch (error) {
+      console.log(`feed fetch failed for ${feedUrl}: ${String(error).slice(0, 150)}`);
+    }
+  }
+
+  const seenLinks = new Set();
+  const seenTitles = new Set();
+  const items = [...googleItems, ...feedItems.slice(0, 8)].filter((item) => {
+    const titleKey = item.title.toLowerCase();
+    if (seenLinks.has(item.link) || seenTitles.has(titleKey)) return false;
+    seenLinks.add(item.link);
+    seenTitles.add(titleKey);
+    return true;
   });
   if (!items.length) throw new Error("No fresh stories found for these topics. Try broader keywords.");
 

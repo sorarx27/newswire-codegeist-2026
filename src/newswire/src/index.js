@@ -101,6 +101,12 @@ appResolver.define("saveSettings", async ({ payload, context }) => {
   const niche = String(payload.niche || "").trim();
   if (niche) patch.niche = niche;
   if (payload.topicsText !== undefined) patch.topics = parseTopics(payload.topicsText);
+  if (payload.rssFeedsText !== undefined) {
+    patch.rssFeeds = String(payload.rssFeedsText)
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => /^https?:\/\/\S+$/.test(line));
+  }
   if (payload.excludeText !== undefined) {
     patch.excludeKeywords = String(payload.excludeText)
       .split(",")

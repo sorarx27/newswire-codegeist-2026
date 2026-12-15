@@ -199,6 +199,7 @@ function configToForm(config) {
       .map((topic) => `${topic.label}: ${(topic.keywords || []).join(", ")}`)
       .join("\n"),
     excludeText: (config.excludeKeywords || []).join(", "),
+    rssFeedsText: (config.rssFeeds || []).join("\n"),
     styleGuidePageId: config.styleGuidePageId || "",
     gateSelection: config.gates?.storySelection === "HUMAN",
     gateQa: config.gates?.qaFactCheck === "HUMAN",
@@ -385,6 +386,7 @@ function App() {
       niche: form.niche,
       topicsText: form.topicsText,
       excludeText: form.excludeText,
+      rssFeedsText: form.rssFeedsText,
       styleGuidePageId: form.styleGuidePageId,
       jiraProjectKey: form.projectKey,
       confluenceSpaceKey: form.spaceKey,
@@ -594,6 +596,15 @@ function App() {
               <Textfield
                 value={form.excludeText}
                 onChange={(event) => setForm({ ...form, excludeText: event.target.value })}
+              />
+            </Stack>
+            <Stack space="space.100">
+              <Text>RSS feeds (one URL per line — fetched via reader, no API key)</Text>
+              <TextArea
+                value={form.rssFeedsText}
+                minimumRows={2}
+                placeholder={"https://techcrunch.com/feed/\nhttps://your-niche-blog.example/feed.xml"}
+                onChange={(event) => setForm({ ...form, rssFeedsText: event.target.value })}
               />
             </Stack>
             <Stack space="space.100">

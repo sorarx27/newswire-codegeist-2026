@@ -12,6 +12,7 @@ export const DEFAULT_CONFIG = {
     { label: "Cloud tooling", keywords: ["serverless", "cloud platform"], weight: 2 },
   ],
   excludeKeywords: ["crypto", "celebrity"],
+  rssFeeds: [],
   freshnessHours: 72,
   maxCandidates: 3,
   jiraProjectKey: "",
