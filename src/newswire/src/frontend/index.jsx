@@ -40,7 +40,7 @@ function displayStage(entry) {
 
 function stageAppearance(stage) {
   if (stage === "READY_TO_PUBLISH" || stage === "COMPLETE") return "success";
-  if (stage === "FAILED") return "removed";
+  if (stage === "FAILED" || stage === "DISCARDED") return "removed";
   if (String(stage || "").startsWith("AWAITING")) return "moved";
   return "inprogress";
 }
@@ -226,6 +226,7 @@ function App() {
   const [draftDetail, setDraftDetail] = useState(null);
   const [savedDetail, setSavedDetail] = useState(null);
   const [assigneeId, setAssigneeId] = useState("");
+  const [discardArmed, setDiscardArmed] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -242,7 +243,7 @@ function App() {
   );
   const showRunButton =
     !run ||
-    ["READY_TO_PUBLISH", "COMPLETE", "FAILED"].includes(run.stage) ||
+    ["READY_TO_PUBLISH", "COMPLETE", "FAILED", "DISCARDED"].includes(run.stage) ||
     (run.stage === "AWAITING_SELECTION" && visibleCandidates.length === 0);
 
   async function refresh(resetForm = false) {
@@ -1201,11 +1202,43 @@ function App() {
             <Text>{run.issueKey}</Text>
             <Lozenge appearance={stageAppearance(run.stage)}>{run.stage}</Lozenge>
             <Text>Updated {run.updatedAt}</Text>
+            {run.stage === "AWAITING_SELECTION" ? (
+              discardArmed ? (
+                <>
+                  <LoadingButton
+                    appearance="danger"
+                    isLoading={busy === "discardCycle"}
+                    onClick={async () => {
+                      const result = await call("discardCycle", { issueKey: run.issueKey });
+                      setDiscardArmed(false);
+                      if (result) {
+                        setNotice(
+                          `Cycle discarded. ${result.discardedCount} ${
+                            result.discardedCount === 1 ? "story" : "stories"
+                          } rejected and logged to editorial memory.`
+                        );
+                      }
+                    }}
+                  >
+                    Confirm discard
+                  </LoadingButton>
+                  <Button appearance="subtle" onClick={() => setDiscardArmed(false)}>
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <Button appearance="danger" iconBefore="trash" onClick={() => setDiscardArmed(true)}>
+                  Discard cycle
+                </Button>
+              )
+            ) : null}
           </Inline>
 
-          <Box backgroundColor="color.background.information.subtlest" padding="space.200">
-            <ProgressTracker label="Editorial pipeline progress" items={trackerItems(run.stage)} />
-          </Box>
+          {!["FAILED", "DISCARDED"].includes(run.stage) ? (
+            <Box backgroundColor="color.background.information.subtlest" padding="space.200">
+              <ProgressTracker label="Editorial pipeline progress" items={trackerItems(run.stage)} />
+            </Box>
+          ) : null}
 
           {isRunning ? (
             <Inline space="space.100" alignBlock="center">
@@ -1218,6 +1251,16 @@ function App() {
           {run.stage === "FAILED" ? (
             <SectionMessage appearance="error" title="News cycle failed">
               {run.error || "Something went wrong during this cycle. Check the app logs for details."}
+            </SectionMessage>
+          ) : null}
+
+          {run.stage === "DISCARDED" ? (
+            <SectionMessage appearance="warning" title="Cycle discarded">
+              {`${run.discardedCandidateIds?.length || 0} remaining ${
+                (run.discardedCandidateIds?.length || 0) === 1 ? "story" : "stories"
+              } rejected and logged to editorial memory so Scout won't re-pitch ${
+                (run.discardedCandidateIds?.length || 0) === 1 ? "it" : "them"
+              }. Press Run news cycle at the top to start over.`}
             </SectionMessage>
           ) : null}
 

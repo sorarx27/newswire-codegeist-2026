@@ -283,6 +283,56 @@ export async function runSavedTopic({ savedIssueKey, assigneeAccountId = "", acc
   return { issueKey };
 }
 
+// Discards a cycle still waiting for story selection. Every candidate not
+// already saved for later is logged as REJECTED in editorial memory (so
+// Scout's digest learns to avoid re-pitching it), and the run moves to the
+// terminal DISCARDED stage so the desk clears and Run news cycle returns.
+export async function discardCycle({ issueKey }) {
+  const run = await getRun(issueKey);
+  if (!run) throw new Error("Run not found.");
+  if (run.stage !== "AWAITING_SELECTION") {
+    throw new Error(`Only a cycle awaiting selection can be discarded (this one is ${run.stage}).`);
+  }
+
+  const savedIds = new Set(run.savedCandidateIds || []);
+  const remaining = (run.candidates || []).filter((candidate) => !savedIds.has(candidate.id));
+  const stopwords = new Set(["with", "from", "that", "this", "onto", "over", "into", "after", "amid", "their"]);
+
+  for (const candidate of remaining) {
+    const negativeKeywords = [...new Set(candidate.title.toLowerCase().replace(/[^\w\s-]/g, " ").split(/\s+/))]
+      .filter((word) => word.length > 4 && !stopwords.has(word))
+      .slice(0, 3);
+    await appendMemoryEntry({
+      date: new Date().toISOString().slice(0, 10),
+      title: candidate.title,
+      decision: "REJECTED",
+      reason: `Discarded by editor at story selection (cycle ${issueKey}).`,
+      issueKey,
+      negativeKeywords,
+    });
+  }
+
+  run.discardedCandidateIds = remaining.map((candidate) => candidate.id);
+  run.stage = "DISCARDED";
+  run.discardedAt = new Date().toISOString();
+  await saveRun(run);
+  await setStageLabel(issueKey, "DISCARDED", { asApp: true });
+
+  if (run.config.memoryPageId && remaining.length) {
+    const snippet = `<p><strong>${escapeHtml(run.discardedAt.slice(0, 10))}</strong> — Cycle ${escapeHtml(
+      issueKey
+    )} discarded. Rejected: ${remaining.map((candidate) => escapeHtml(candidate.title)).join("; ")}</p>`;
+    await appendToPage(run.config.memoryPageId, snippet, { asApp: true }).catch(() => {});
+  }
+
+  await addComment(
+    issueKey,
+    `Cycle discarded by editor. ${remaining.length} remaining candidate(s) rejected and logged to editorial memory.`,
+    { asApp: true }
+  );
+  return { issueKey, discardedCount: remaining.length };
+}
+
 // ---------------------------------------------------------------------------
 // Async pipeline
 // ---------------------------------------------------------------------------
