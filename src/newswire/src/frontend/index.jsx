@@ -409,7 +409,7 @@ function App() {
   }
 
   const header = (
-    <Box backgroundColor={{ light: "#14213D", dark: "#0B1526" }} padding="space.300">
+    <Box backgroundColor={{ light: "#14213D", dark: "#E9EEF8" }} padding="space.300">
       <Stack space="space.200">
         <Inline space="space.100" alignBlock="center">
           <Heading as="h1" size="xlarge" color="color.text.inverse">
